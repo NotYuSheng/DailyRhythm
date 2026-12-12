@@ -7,6 +7,11 @@ import '../../../shared/services/database/database_provider.dart';
 import '../../../shared/services/database/repositories/checkin_repository.dart';
 import '../../../shared/services/database/repositories/journal_repository.dart';
 import '../../journal/data/models/journal_entry.dart';
+import '../../../shared/utils/date_utils.dart';
+import '../../metrics/data/services/level_report.dart' show dailyKcal;
+import '../../profile/data/profile_providers.dart';
+import '../../profile/domain/profile.dart';
+import '../domain/day_feedback.dart';
 import '../domain/garden_day.dart';
 import 'garden_repository.dart';
 
@@ -48,4 +53,23 @@ void invalidateGardenDay(WidgetRef ref, DateTime day) {
   ref.invalidate(gardenYearProvider);
   ref.invalidate(checkinProvider(day));
   ref.invalidate(momentsProvider(day));
+  ref.invalidate(dayFeedbackProvider);
 }
+
+/// A few lines on how [day] is going: sleep, food and calories against
+/// the user's own ranges.
+final dayFeedbackProvider = FutureProvider.autoDispose.family<List<FeedbackLine>, DateTime>((ref, day) async {
+  final db = ref.watch(databaseProvider);
+  final profile = await ref.watch(profileProvider.future);
+  final now = DateTime.now();
+  final week = await GardenRepository(db).logsInRange(DateTime(day.year, day.month, day.day - 6), day);
+  final kcal = (await dailyKcal(db, day, day))[dayOf(day)];
+  return DayFeedback.build(
+    day: day,
+    week: week,
+    sleepRange: PersonalRanges.sleepFor(profile.ageIn(now)),
+    kcalRange: PersonalRanges.kcalFor(profile, now),
+    kcal: kcal,
+    now: now,
+  );
+});

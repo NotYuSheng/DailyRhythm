@@ -180,6 +180,17 @@ void main() {
     expect(tester.getTopLeft(find.text('+ McWings')).dx, greaterThan(tester.getTopLeft(find.text('McFillet')).dx));
   });
 
+  testWidgets('Today says how sleep and food are going', (tester) async {
+    final dayBefore = DateTime(today.year, today.month, today.day - 1);
+    await db.saveSleepEntry(SleepEntry(date: dayBefore, sleepTime: DateTime(dayBefore.year, dayBefore.month, dayBefore.day, 2)));
+    await db.saveSleepEntry(SleepEntry(date: today, wakeUpTime: DateTime(today.year, today.month, today.day, 7)));
+    await db.createMealEntry(MealEntry(date: today, time: DateTime(today.year, today.month, today.day, 12), name: 'Fried Chicken'));
+    await pump(tester, const GardenTodayScreen());
+    await tester.scrollUntilVisible(find.text('How you’re doing'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.textContaining('5h last night, well under your'), findsOneWidget);
+    expect(find.textContaining('Heavier food today'), findsOneWidget);
+  });
+
   testWidgets('meals on Today can be dragged into another order', (tester) async {
     for (final (name, hour) in [('Kaya Toast', 8), ('Laksa', 19)]) {
       await db.createMealEntry(MealEntry(date: today, time: DateTime(today.year, today.month, today.day, hour), name: name, quantity: 1));
