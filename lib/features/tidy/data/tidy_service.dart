@@ -12,6 +12,8 @@ import '../../meals/data/models/food_item.dart';
 import '../../meals/data/models/meal_entry.dart';
 import '../../meals/domain/drinks.dart';
 import '../../meals/domain/places.dart';
+import '../../../shared/models/spending_entry.dart';
+import '../../../shared/services/database/repositories/spending_repository.dart';
 import '../domain/tidy_item.dart';
 
 typedef TidyProgress = void Function(int done, int total);
@@ -52,6 +54,23 @@ class TidyService {
         if (!_filler.contains(w)) w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.substring(0, w.length - 1) : w,
     ]..sort();
     return words.join(' ');
+  }
+
+  /// A "meal" that was a ride: the app or word, alone ("Cab", "Grab").
+  static final _ride = RegExp(r'^\s*(cab|taxi|grab|gojek|tada|zig|ryde|cdg|comfort)(?:\s+(?:ride|home|back))?\s*$', caseSensitive: false);
+
+  /// The app a ride's name points to, as [SpendingEntry.cabApps] has it.
+  static String rideApp(String name) {
+    final word = _ride.firstMatch(name)?.group(1)?.toLowerCase();
+    return switch (word) {
+      'grab' => 'Grab',
+      'gojek' => 'Gojek',
+      'tada' => 'TADA',
+      'zig' || 'cdg' || 'comfort' => 'Zig',
+      'ryde' => 'Ryde',
+      'taxi' => 'Street taxi',
+      _ => 'Cab',
+    };
   }
 
   /// Where a name joins foods: "with", "w/", "+", "&", "and", a comma.
@@ -152,6 +171,11 @@ class TidyService {
           final main = _mainFor(m, day);
           if (main != null) fixes.add(TidyFix.side(mealId: m.id!, name: m.name, date: m.date, mainId: main.id!, mainName: main.name));
         }
+        // A ride logged as a meal.
+        if (!m.isSide && !hasSides.contains(m.id) && _ride.hasMatch(m.name)) {
+          fixes.add(TidyFix.ride(mealId: m.id!, name: m.name, date: m.date));
+          continue;
+        }
         // Only the restaurant, no dish.
         if (!m.placeOnly && !m.isSide && !hasSides.contains(m.id) && !Drinks.isDrink(m.name) && Places.isPlace(m.name, also: brands)) {
           fixes.add(TidyFix.place(mealId: m.id!, name: m.name, date: m.date));
@@ -246,7 +270,7 @@ class TidyService {
     final hasSides = {for (final m in await _meals(start, end)) ?m.sideOf};
     final brands = {for (final f in await CatalogRepository(_db).searchFoods('', limit: 1 << 20)) ?f.brand};
     // A place has no dish to ask about.
-    final names = {for (final m in meals) if (!m.placeOnly && !Places.isPlace(m.name, also: brands)) m.name}.toList();
+    final names = {for (final m in meals) if (!m.placeOnly && !Places.isPlace(m.name, also: brands) && !_ride.hasMatch(m.name)) m.name}.toList();
     final foods = {for (final f in await CatalogRepository(_db).searchFoods('', limit: 1 << 20)) f.name.toLowerCase(): f};
     // Answers kept from earlier checks, so one cut short picks up where it
     // stopped; kept per prompt, as a new prompt asks something else.
@@ -466,6 +490,19 @@ class TidyService {
             await txn.update('meal_entries', {'name': fix.parts.first, 'food_item_id': food, 'quantity': fix.count}, where: 'id = ?', whereArgs: [meal.id]);
             if (meal.foodItemId != food) await _dropUnusedFood(txn, meal.foodItemId);
           });
+          applied++;
+        case TidyFix.rideType when meal != null && !meal.isSide:
+          await SpendingRepository(_db).save(SpendingEntry(
+            date: meal.date,
+            time: meal.timeKnown ? meal.time : null,
+            label: rideApp(meal.name),
+            amount: meal.price ?? 0,
+            currency: meal.currency,
+            category: SpendingEntry.cab,
+            notes: meal.price == null ? 'Fare not logged' : meal.notes,
+            rawText: meal.rawText,
+          ));
+          await _db.deleteMealEntry(meal.id!);
           applied++;
         case TidyFix.renameType:
           final from = fix.name!, to = fix.mainName!;

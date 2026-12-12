@@ -10,6 +10,7 @@ import '../../features/garden/presentation/widgets/moment_sheet.dart';
 import '../../features/learning/presentation/add_learning_screen.dart';
 import '../../features/meals/presentation/screens/add_meal_screen.dart';
 import '../../features/sleep/presentation/screens/add_sleep_screen.dart';
+import '../../features/spending/presentation/add_cab_screen.dart';
 import '../../features/spending/presentation/add_spending_screen.dart';
 import '../../shared/utils/date_utils.dart';
 
@@ -20,7 +21,8 @@ enum LogKind {
   sleep('Sleep', 'When you went to bed and woke', FLucideIcons.moon, DayTone.sleep),
   moment('Moment', 'Something that happened, with a note', FLucideIcons.notebookPen, DayTone.gift),
   learning('Learning', 'Something you studied or read', FLucideIcons.bookOpen, DayTone.learn),
-  spending('Spending', 'Money spent on anything but food', FLucideIcons.wallet, DayTone.tag);
+  cab('Cab ride', 'A Grab, Gojek or taxi, and why', FLucideIcons.carTaxiFront, DayTone.ride),
+  spending('Event or gift', 'Other money spent, not on food', FLucideIcons.wallet, DayTone.tag);
 
   const LogKind(this.label, this.hint, this.icon, this.tone);
 
@@ -81,6 +83,8 @@ Future<void> showLogSheet(BuildContext context, WidgetRef ref, {DateTime Functio
       await open(AddSleepScreen(date: day));
     case LogKind.learning:
       await open(AddLearningScreen(date: day));
+    case LogKind.cab:
+      await open(AddCabScreen(date: day));
     case LogKind.spending:
       await open(AddSpendingScreen(date: day));
     case LogKind.moment:

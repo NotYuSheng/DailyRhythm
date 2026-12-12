@@ -31,21 +31,25 @@ class TidyFix {
   const TidyFix.rename({required String name, required String to, required int count})
     : this._(renameType, name: name, mainName: to, count: count);
 
+  /// Meal [mealId] ([name]) was a cab ride, not food.
+  const TidyFix.ride({required int mealId, required String name, DateTime? date}) : this._(rideType, mealId: mealId, name: name, date: date);
+
   /// Food [name] is from [brand].
   const TidyFix.brand({required String name, required String brand}) : this._(brandType, name: name, brand: brand);
 
-  static const kindType = 'kind', splitType = 'split', sideType = 'side', quantityType = 'quantity', placeType = 'place', renameType = 'rename', brandType = 'brand';
+  static const kindType = 'kind', splitType = 'split', sideType = 'side', quantityType = 'quantity', placeType = 'place', renameType = 'rename', rideType = 'ride', brandType = 'brand';
 
   /// Applied in this order: names first, so one food has one name, then kinds, then splits and sides, so sides take
   /// their meal's kind, then quantities, then brands, so a food a split or
   /// a quantity made gets its own.
-  static const types = [renameType, kindType, splitType, sideType, quantityType, placeType, brandType];
+  static const types = [rideType, renameType, kindType, splitType, sideType, quantityType, placeType, brandType];
 
   static const titles = {
     kindType: 'Snacks and drinks, not meals',
     splitType: 'Two foods in one name',
     sideType: 'Sides logged on their own',
     quantityType: 'Quantities in the name',
+    rideType: 'Cab rides, not food',
     renameType: 'Same food, different names',
     placeType: 'Just the place, no dish',
     brandType: 'Brands',
@@ -83,6 +87,7 @@ class TidyFix {
     sideType => '$name → a side of $mainName',
     quantityType => '$name → $count × ${parts.first}',
     placeType => '$name → a meal there, dish unknown',
+    rideType => '$name → a cab ride',
     renameType => '$name → $mainName (${count == 1 ? '1 entry' : '$count entries'})',
     _ => '$name → $brand',
   };
@@ -119,6 +124,7 @@ class TidyFix {
         TidyFix.quantity(mealId: meal, name: name, date: date, food: ((j['parts'] as List).first as String).trim(), count: j['count'] as int),
       renameType when j['to'] is String && (j['to'] as String).trim().isNotEmpty =>
         TidyFix.rename(name: name, to: (j['to'] as String).trim(), count: j['count'] is int ? j['count'] as int : 0),
+      rideType when meal is int => TidyFix.ride(mealId: meal, name: name, date: date),
       placeType when meal is int => TidyFix.place(mealId: meal, name: name, date: date),
       brandType when j['brand'] is String && (j['brand'] as String).trim().isNotEmpty => TidyFix.brand(name: name, brand: (j['brand'] as String).trim()),
       _ => null,

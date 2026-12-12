@@ -280,12 +280,12 @@ class FunFactsService {
     // Events and gifts: kept apart from food spending.
     final events = (await db.rawQuery('''
       SELECT SUM(amount) AS total, COUNT(*) AS n FROM spending_entries
-      WHERE $inRange AND currency = 'SGD' AND amount > 0
+      WHERE $inRange AND currency = 'SGD' AND amount > 0 AND category != 'cab'
     ''', args)).first;
     if ((events['n'] as int) > 0) {
       final top = (await db.rawQuery('''
         SELECT label, date FROM spending_entries
-        WHERE $inRange AND currency = 'SGD' AND amount > 0 ORDER BY amount DESC LIMIT 1
+        WHERE $inRange AND currency = 'SGD' AND amount > 0 AND category != 'cab' ORDER BY amount DESC LIMIT 1
       ''', args)).first;
       facts.add(FunFact(
         kind: FactKind.events,
@@ -294,7 +294,7 @@ class FunFactsService {
           title: 'Events & gifts',
           rows: [
             for (final r in await db.rawQuery('''
-              SELECT label, amount, date FROM spending_entries WHERE $inRange AND currency = 'SGD' AND amount > 0
+              SELECT label, amount, date FROM spending_entries WHERE $inRange AND currency = 'SGD' AND amount > 0 AND category != 'cab'
             ''', args))
               FactRow(
                 label: r['label'] as String,
