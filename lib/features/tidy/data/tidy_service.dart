@@ -33,6 +33,30 @@ class TidyService {
   /// Names that may be two foods: "X with Y", "X w Y", "X + Y", "X, Y".
   static final _combined = RegExp(r'\s(?:w/?|with|\+|&)\s|,\s*\S', caseSensitive: false);
 
+  /// A count written in the name: "2x Kopi", "2 x Kopi", "Kopi x2",
+  /// "Kopi (2)". Not "4 pc nuggets", which is the food.
+  static final _counted = [
+    RegExp(r'^(\d{1,2})\s*[x×]\s+(.+)$', caseSensitive: false),
+    RegExp(r'^(\d{1,2})[x×]\s*(.+)$', caseSensitive: false),
+    RegExp(r'^(.+?)\s+[x×]\s*(\d{1,2})$', caseSensitive: false),
+    RegExp(r'^(.+?)\s*\((\d{1,2})\)$'),
+  ];
+
+  /// The food and count in a name with a count in it, or null.
+  static (String, int)? countIn(String name) {
+    for (final (i, re) in _counted.indexed) {
+      final m = re.firstMatch(name.trim());
+      if (m == null) continue;
+      final (n, food) = i < 2 ? (m.group(1)!, m.group(2)!) : (m.group(2)!, m.group(1)!);
+      final count = int.parse(n);
+      if (count > 1 && count <= 20 && food.trim().isNotEmpty) return (tidyName(food.trim()), count);
+    }
+    return null;
+  }
+
+  /// A number at the start that may be how many: "2 eggs", not "4 pc nuggets".
+  static final _maybeCount = RegExp(r'^\d{1,2}\s+(?!(?:pc|pcs|piece|pieces|pc\.|ml|g|l)\b)\S', caseSensitive: false);
+
   Future<Set<String>> dismissed() async => (await SharedPreferences.getInstance()).getStringList(_dismissedKey)?.toSet() ?? {};
 
   Future<void> dismiss(Iterable<String> keys) async {
@@ -75,6 +99,12 @@ class TidyService {
         // A drink by its name, logged as a meal or snack.
         if (!m.isDrink && Drinks.isDrink(m.name) && !hasSides.contains(m.id)) {
           fixes.add(TidyFix.kind(mealId: m.id!, name: m.name, date: m.date, kind: MealKind.drink));
+        }
+        final counted = m.quantity == 1 ? countIn(m.name) : null;
+        if (counted case (final food, final count)) {
+          fixes.add(TidyFix.quantity(mealId: m.id!, name: m.name, date: m.date, food: food, count: count));
+        } else if (m.quantity == 1 && _maybeCount.hasMatch(m.name)) {
+          flags.add(TidyFlag(mealId: m.id!, name: m.name, date: m.date, reason: 'A number in the name; how many?'));
         }
         if (_combined.hasMatch(m.name) && !hasSides.contains(m.id)) {
           flags.add(TidyFlag(mealId: m.id!, name: m.name, date: m.date, reason: 'May be two foods; the AI can split it'));
@@ -235,6 +265,13 @@ class TidyService {
               );
             }
             await _dropUnusedFood(txn, meal.foodItemId);
+          });
+          applied++;
+        case TidyFix.quantityType when meal != null && meal.quantity == 1:
+          final food = await catalog.saveFood(FoodItem(name: fix.parts.first));
+          await db.transaction((txn) async {
+            await txn.update('meal_entries', {'name': fix.parts.first, 'food_item_id': food, 'quantity': fix.count}, where: 'id = ?', whereArgs: [meal.id]);
+            if (meal.foodItemId != food) await _dropUnusedFood(txn, meal.foodItemId);
           });
           applied++;
         case TidyFix.sideType when meal != null && !meal.isSide:

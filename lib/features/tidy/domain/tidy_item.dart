@@ -1,8 +1,8 @@
 /// A suggested change to past entries, to review and apply: a meal that
 /// was a snack, a name that was two foods, a side logged on its own, a
-/// food's brand.
+/// quantity written in the name, a food's brand.
 class TidyFix {
-  const TidyFix._(this.type, {this.mealId, this.name, this.date, this.kind, this.parts = const [], this.mainId, this.mainName, this.brand});
+  const TidyFix._(this.type, {this.mealId, this.name, this.date, this.kind, this.parts = const [], this.mainId, this.mainName, this.brand, this.count});
 
   /// Meal [mealId] ([name]) was a [kind].
   const TidyFix.kind({required int mealId, required String name, DateTime? date, required String kind})
@@ -17,19 +17,25 @@ class TidyFix {
   const TidyFix.side({required int mealId, required String name, DateTime? date, required int mainId, required String mainName})
     : this._(sideType, mealId: mealId, name: name, date: date, mainId: mainId, mainName: mainName);
 
+  /// Meal [mealId] ([name]) was [count] of [parts]'s one food: "2x Kopi".
+  TidyFix.quantity({required int mealId, required String name, DateTime? date, required String food, required int count})
+    : this._(quantityType, mealId: mealId, name: name, date: date, parts: [food], count: count);
+
   /// Food [name] is from [brand].
   const TidyFix.brand({required String name, required String brand}) : this._(brandType, name: name, brand: brand);
 
-  static const kindType = 'kind', splitType = 'split', sideType = 'side', brandType = 'brand';
+  static const kindType = 'kind', splitType = 'split', sideType = 'side', quantityType = 'quantity', brandType = 'brand';
 
   /// Applied in this order: kinds, then splits and sides, so sides take
-  /// their meal's kind, then brands, so a food a split made gets its own.
-  static const types = [kindType, splitType, sideType, brandType];
+  /// their meal's kind, then quantities, then brands, so a food a split or
+  /// a quantity made gets its own.
+  static const types = [kindType, splitType, sideType, quantityType, brandType];
 
   static const titles = {
     kindType: 'Snacks and drinks, not meals',
     splitType: 'Two foods in one name',
     sideType: 'Sides logged on their own',
+    quantityType: 'Quantities in the name',
     brandType: 'Brands',
   };
 
@@ -42,6 +48,7 @@ class TidyFix {
   final int? mainId;
   final String? mainName;
   final String? brand;
+  final int? count;
 
   /// Identifies it, so a dismissed one isn't offered again.
   String get key => switch (type) {
@@ -54,6 +61,7 @@ class TidyFix {
     kindType => '$name → a $kind',
     splitType => '$name → ${parts.first} + ${parts.skip(1).join(' + ')}',
     sideType => '$name → a side of $mainName',
+    quantityType => '$name → $count × ${parts.first}',
     _ => '$name → $brand',
   };
 
@@ -67,6 +75,7 @@ class TidyFix {
     'of': ?mainId,
     'ofName': ?mainName,
     'brand': ?brand,
+    'count': ?count,
   };
 
   /// One from a suggestions file, or null when it doesn't make sense.
@@ -83,6 +92,8 @@ class TidyFix {
       splitType when meal is int && j['parts'] is List && (j['parts'] as List).whereType<String>().length > 1 =>
         TidyFix.split(mealId: meal, name: name, date: date, parts: [for (final p in j['parts'] as List) if (p is String && p.trim().isNotEmpty) p.trim()]),
       sideType when meal is int && j['of'] is int => TidyFix.side(mealId: meal, name: name, date: date, mainId: j['of'] as int, mainName: (j['ofName'] as String?) ?? 'its meal'),
+      quantityType when meal is int && j['count'] is int && (j['count'] as int) > 1 && j['parts'] is List && (j['parts'] as List).firstOrNull is String =>
+        TidyFix.quantity(mealId: meal, name: name, date: date, food: ((j['parts'] as List).first as String).trim(), count: j['count'] as int),
       brandType when j['brand'] is String && (j['brand'] as String).trim().isNotEmpty => TidyFix.brand(name: name, brand: (j['brand'] as String).trim()),
       _ => null,
     };

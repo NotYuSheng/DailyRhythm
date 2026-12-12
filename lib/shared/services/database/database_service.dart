@@ -18,6 +18,7 @@ import 'schema_v22.dart';
 import 'schema_v23.dart';
 import 'schema_v24.dart';
 import 'schema_v25.dart';
+import 'schema_v26.dart';
 import '../../../features/sleep/data/models/sleep_entry.dart';
 import '../../models/nap_entry.dart';
 import '../../../features/meals/data/models/meal_entry.dart';
@@ -31,7 +32,7 @@ class DatabaseService {
   static final DatabaseService instance = DatabaseService._init();
   static Database? _database;
 
-  static const int schemaVersion = 25;
+  static const int schemaVersion = 26;
 
   /// Overrides the database file location (e.g. `inMemoryDatabasePath`).
   @visibleForTesting
@@ -282,6 +283,9 @@ class DatabaseService {
     }
     if (oldVersion < 25) {
       await SchemaV25.apply(db);
+    }
+    if (oldVersion < 26) {
+      await SchemaV26.apply(db);
     }
   }
 
@@ -565,6 +569,7 @@ class DatabaseService {
     await SchemaV23.apply(db);
     await SchemaV24.apply(db);
     await SchemaV25.apply(db);
+    await SchemaV26.apply(db);
   }
 
   // ==================== Sleep Entry CRUD ====================
@@ -853,6 +858,19 @@ class DatabaseService {
       await _dropUnused(txn, 'food_items', 'meal_entries', 'food_item_id', old, into: entry.foodItemId);
       return count;
     });
+  }
+
+  /// Flags a food entry for tidying up, with what's off; null clears it.
+  Future<void> setMealFlag(int id, String? flag) async {
+    final db = await database;
+    await db.update('meal_entries', {'flag': flag}, where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Every flagged food entry, oldest first.
+  Future<List<MealEntry>> flaggedMeals() async {
+    final db = await database;
+    final rows = await db.query('meal_entries', where: 'flag IS NOT NULL', orderBy: 'date, time, id');
+    return rows.map(MealEntry.fromMap).toList();
   }
 
   /// Deletes a meal with its sides, and their foods if nothing else uses

@@ -30,6 +30,7 @@ import '../../../../shared/models/spending_entry.dart';
 import '../../../../shared/services/database/repositories/spending_repository.dart';
 import '../../../spending/data/spending_providers.dart';
 import '../../../spending/presentation/add_spending_screen.dart';
+import '../../../tidy/presentation/flag_sheet.dart';
 
 class AddMealScreen extends ConsumerStatefulWidget {
   final MealEntry? entry; // For editing existing entries
@@ -141,6 +142,24 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
   Map<String, int> _yourWords = const {};
   CalorieEstimator _estimator = CalorieEstimator(yourFoods: const [], reference: const []);
   List<FoodChoice> _usual = const [];
+
+  /// What's off about it, to fix later; null when not flagged.
+  late String? _flag = widget.entry?.flag;
+
+  /// Flags it, or changes or clears the flag. Saved at once, so it holds
+  /// without saving the rest.
+  Future<void> _editFlag() async {
+    final result = await showFlagSheet(context, current: _flag);
+    if (result == null || !mounted) return;
+    await _setFlag(result.isEmpty ? null : result);
+  }
+
+  Future<void> _setFlag(String? flag) async {
+    await ref.read(databaseProvider).setMealFlag(widget.entry!.id!, flag);
+    if (!mounted) return;
+    setState(() => _flag = flag);
+    ref.invalidate(mealEntriesProvider(_date));
+  }
 
   @override
   void initState() {
@@ -816,13 +835,31 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
           _ => 'Edit Side',
         }),
         actions: [
-          if (widget.entry != null) IconButton(icon: const Icon(Icons.delete), onPressed: _confirmDelete),
+          if (widget.entry != null) ...[
+            IconButton(
+              icon: Icon(_flag == null ? Icons.outlined_flag : Icons.flag),
+              tooltip: _flag == null ? 'Fix this later' : 'Flagged to fix',
+              onPressed: _editFlag,
+            ),
+            IconButton(icon: const Icon(Icons.delete), tooltip: 'Delete', onPressed: _confirmDelete),
+          ],
           TextButton(onPressed: _saveMeal, child: const Text('Save')),
         ],
       ),
       body: ListView(
         padding: const EdgeInsets.all(AppTheme.spacePulse3),
         children: [
+          if (_flag case final flag?)
+            Card(
+              color: Theme.of(context).colorScheme.tertiaryContainer,
+              child: ListTile(
+                leading: Icon(Icons.flag, color: Theme.of(context).colorScheme.onTertiaryContainer),
+                title: Text('To fix: $flag'),
+                textColor: Theme.of(context).colorScheme.onTertiaryContainer,
+                onTap: _editFlag,
+                trailing: TextButton(onPressed: () => _setFlag(null), child: const Text('Mark fixed')),
+              ),
+            ),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(AppTheme.spacePulse3),
@@ -1267,6 +1304,7 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
         changes: changes,
         mods: mods,
         sideOf: main?.id,
+        flag: _flag,
       );
 
       if (widget.entry == null) {

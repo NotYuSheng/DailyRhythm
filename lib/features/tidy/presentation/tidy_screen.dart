@@ -13,6 +13,7 @@ import '../../ai/data/ai_providers.dart';
 import '../../garden/presentation/widgets/day_log_card.dart';
 import '../../meals/presentation/screens/add_meal_screen.dart';
 import '../data/tidy_service.dart';
+import '../../meals/data/models/meal_entry.dart';
 import '../domain/tidy_item.dart';
 
 /// Looks over a range of entries for what's worth fixing: suggested fixes
@@ -44,9 +45,32 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
   TidyReport? _report;
   final _picked = <String>{};
 
+  /// Entries flagged to fix, from any date.
+  List<MealEntry> _flagged = const [];
+
+  Future<void> _loadFlagged() async {
+    final flagged = await ref.read(databaseProvider).flaggedMeals();
+    if (mounted) setState(() => _flagged = flagged);
+  }
+
+  Future<void> _openFlagged(MealEntry entry) async {
+    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => AddMealScreen(entry: entry)));
+    if (!mounted) return;
+    invalidateDayLog(ref, entry.date);
+    await _loadFlagged();
+  }
+
+  Future<void> _markFixed(MealEntry entry) async {
+    await ref.read(databaseProvider).setMealFlag(entry.id!, null);
+    if (!mounted) return;
+    invalidateDayLog(ref, entry.date);
+    await _loadFlagged();
+  }
+
   @override
   void initState() {
     super.initState();
+    _loadFlagged();
     if (widget.start != null) {
       _start = dayOf(widget.start!);
       _end = dayOf(widget.end ?? DateTime.now());
@@ -138,6 +162,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
         if (mounted) setState(() => _progress = 'Applying $done of $total…');
       });
       if (mounted) invalidateDayLog(ref, DateTime.now());
+      await _loadFlagged();
       _show(TidyReport(fixes: left, flags: report.flags));
       messenger.showSnackBar(SnackBar(content: Text('Tidied $applied ${applied == 1 ? 'entry' : 'entries'}')));
     } finally {
@@ -251,6 +276,21 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
       ),
     ];
     final items = <Widget>[];
+    if (_flagged.isNotEmpty) {
+      items.add(ListTile(
+        leading: const Icon(Icons.flag),
+        title: Text('Flagged by you (${_flagged.length})', style: theme.textTheme.titleMedium),
+      ));
+      for (final m in _flagged) {
+        items.add(ListTile(
+          dense: true,
+          title: Text(m.name),
+          subtitle: Text('${date.format(m.date)} · ${m.flag!.isEmpty ? 'Flagged' : m.flag}'),
+          onTap: busy ? null : () => _openFlagged(m),
+          trailing: IconButton(icon: const Icon(Icons.check), tooltip: 'Mark fixed', onPressed: busy ? null : () => _markFixed(m)),
+        ));
+      }
+    }
     if (report != null) {
       if (report.isEmpty) {
         items.add(Padding(padding: const EdgeInsets.all(24), child: Text('Nothing to tidy. Nice.', style: theme.textTheme.titleMedium, textAlign: TextAlign.center)));

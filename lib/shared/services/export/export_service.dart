@@ -156,7 +156,7 @@ class ExportService {
         [
           'ID', 'Date', 'Time', 'Name', 'Quantity', 'Price', 'Calories', 'Tags', 'Notes',
           'Food Source', 'Food Item', 'Currency', 'Raw Text', 'Time Known', 'Health Tags',
-          'Kind', 'Side Of', 'Changes', 'Alcohol',
+          'Kind', 'Side Of', 'Changes', 'Alcohol', 'Flag',
         ],
         for (final e in await _db.getAllMealEntries())
           [
@@ -179,6 +179,7 @@ class ExportService {
             e.sideOf ?? '',
             Plate.encodeChanges(e.changes, e.mods) ?? '',
             e.alcohol ? 1 : 0,
+            e.flag ?? '',
           ],
       ],
       'mood_entries.csv': [
@@ -742,6 +743,7 @@ class _Importer {
           healthTags: _tags(row, 14),
           kind: MealKind.of(_text(row, 15)),
           alcohol: _int(row, 18) == 1,
+          flag: _text(row, 19),
           changes: Plate.decodeChanges(_text(row, 17)),
           mods: Plate.decodeMods(_text(row, 17)),
         ).toMap(),

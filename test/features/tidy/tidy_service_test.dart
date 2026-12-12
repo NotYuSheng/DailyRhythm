@@ -82,4 +82,32 @@ void main() {
     expect((await CatalogRepository(db).findFood('McSpicy'))!.brand, 'McDonald’s');
     expect(await CatalogRepository(db).findFood('Chicken chop w coleslaw'), isNull, reason: 'the old food goes');
   });
+
+  test('a count in the name becomes the quantity; a bare number is flagged', () async {
+    final kopi = await meal('2x Kopi', price: 3.4);
+    await meal('Teh x 3', hour: 15);
+    await meal('4 pc nuggets', hour: 19);
+    await meal('2 eggs', hour: 8);
+    final report = await tidy.check(day, day);
+    final counts = [for (final f in report.fixes) if (f.type == TidyFix.quantityType) f.label];
+    expect(counts, ['2x Kopi → 2 × Kopi', 'Teh x 3 → 3 × Teh']);
+    expect([for (final f in report.flags) if (f.reason.startsWith('A number')) f.name], ['2 eggs']);
+
+    await tidy.apply([for (final f in report.fixes) if (f.type == TidyFix.quantityType) f]);
+    final saved = (await db.getMealEntry(kopi))!;
+    expect((saved.name, saved.quantity, saved.price), ('Kopi', 2, 3.4));
+    expect(TidyService.countIn('Kopi (2)'), ('Kopi', 2));
+    expect(TidyService.countIn('McNuggets 6pc'), isNull);
+  });
+
+  test('a flag is kept until cleared, and goes out and back in the backup', () async {
+    final id = await meal('Chicken rice');
+    await db.setMealFlag(id, 'Quantity, Sides: two eggs');
+    expect([for (final m in await db.flaggedMeals()) (m.name, m.flag)], [('Chicken rice', 'Quantity, Sides: two eggs')]);
+    final edited = (await db.getMealEntry(id))!.copyWith(price: 4.5);
+    await db.updateMealEntry(edited);
+    expect((await db.getMealEntry(id))!.flag, 'Quantity, Sides: two eggs', reason: 'editing keeps it');
+    await db.setMealFlag(id, null);
+    expect(await db.flaggedMeals(), isEmpty);
+  });
 }

@@ -23,7 +23,8 @@ const releaseNotes = [
       'A learning log on Today: what you learnt, and if you like, so what and now what.',
       'Exercise: sport, how hard it felt, an effort scale to suit you, and a weekly guide with advice.',
       'Log your weight on Today. A Time appearance: light by day, dark by night.',
-      'Tidy up: look over any dates for snacks, sides, brands and slips, with an offer each month.',
+      'Tidy up: look over any dates for snacks, sides, brands, quantities in names and slips, with an offer each month.',
+      'Something off about an entry? Open it and tap the flag to fix it later. Flagged entries wait in Tidy up.',
     ],
     dataUpdate: 'Entries from before this version are all meals, with sides logged on their own and no brands. Your AI can suggest which were snacks, '
         'split names that were two foods, attach sides to their meals and add brands, for you to look over first. It sends only the foods’ names.',
