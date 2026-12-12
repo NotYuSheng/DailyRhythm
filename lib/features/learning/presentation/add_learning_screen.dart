@@ -5,6 +5,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../shared/services/database/database_provider.dart';
 import '../../../shared/utils/date_utils.dart';
 import '../../../shared/widgets/dialogs/delete_confirmation_dialog.dart';
+import '../../../shared/widgets/forms/effort_slider.dart';
 import '../../exercise/domain/effort.dart';
 import '../data/learning_entry.dart';
 import '../data/learning_providers.dart';
@@ -220,15 +221,8 @@ class _AddLearningScreenState extends ConsumerState<AddLearningScreen> {
                   ),
                   const SizedBox(height: AppTheme.spacePulse3),
                   Text('How hard was it? (optional)', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: AppTheme.spacePulse2),
-                  Wrap(
-                    spacing: AppTheme.spacePulse2,
-                    runSpacing: AppTheme.spacePulse2,
-                    children: [
-                      for (final MapEntry(key: rpe, value: label) in Effort.felt.entries)
-                        ChoiceChip(label: Text(label), selected: _rpe == rpe, onSelected: (on) => setState(() => _rpe = on ? rpe : null)),
-                    ],
-                  ),
+                  const SizedBox(height: AppTheme.spacePulse1),
+                  EffortSlider(value: _rpe, cue: Effort.mindCue, onChanged: (v) => setState(() => _rpe = v)),
                 ],
               ),
             ),

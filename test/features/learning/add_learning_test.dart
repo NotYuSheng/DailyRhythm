@@ -32,7 +32,9 @@ void main() {
     await tester.enterText(field('Topic (optional)'), 'Databases');
     await tester.tap(find.widgetWithText(ChoiceChip, 'Deliberate'));
     await tester.tap(find.widgetWithText(ChoiceChip, '30m'));
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Hard'));
+    tester.widget<Slider>(find.byType(Slider)).onChanged!(7);
+    await tester.pump();
+    expect(find.textContaining('A real stretch'), findsOneWidget);
     await tester.tap(find.text('Reflect on it'));
     await tester.pumpAndSettle();
     await tester.enterText(field('Now what?'), 'Keep migrations additive');

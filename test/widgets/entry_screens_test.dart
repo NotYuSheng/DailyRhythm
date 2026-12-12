@@ -676,6 +676,28 @@ void main() {
       expect((await db.getExerciseEntriesByDate(pastDay)).map((e) => e.exerciseItemId), contains(burpees!.id));
     });
 
+    testWidgets('a usual exercise starts at how hard it felt last time', (tester) async {
+      final run = await CatalogRepository(db).saveExercise(ExerciseItem(name: 'Run', category: ExerciseItem.cardio));
+      await db.createExerciseEntry(ExerciseEntry(
+        date: DateTime(2026, 10, 18), timestamp: DateTime(2026, 10, 18, 7), type: ExerciseType.run,
+        runType: RunType.flat, distance: 5, duration: const Duration(minutes: 30), exerciseItemId: run, rpe: 6,
+      ));
+      tester.view.physicalSize = const Size(800, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(AddExerciseScreen(date: pastDay)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ActionChip, 'Run'));
+      await tester.pumpAndSettle();
+      expect(find.text('Same as last time. Drag if today was different.'), findsOneWidget);
+      tester.widget<Slider>(find.byType(Slider)).onChanged!(8);
+      await tester.pump();
+      expect(find.text('Same as last time. Drag if today was different.'), findsNothing);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect((await db.getExerciseEntriesByDate(pastDay)).single.rpe, 8);
+    });
+
     testWidgets('picking an exercise keeps amounts already typed', (tester) async {
       await seedExercises(db);
       await openWeights(tester, AddExerciseScreen(date: pastDay));
@@ -728,8 +750,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(_field('Exercise Name'), 'Badminton');
       await tester.tap(find.widgetWithText(ChoiceChip, '1 h'));
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Very hard'));
+      expect(find.text('Not said · drag to rate'), findsOneWidget);
+      tester.widget<Slider>(find.byType(Slider)).onChanged!(9);
       await tester.pump();
+      expect(find.textContaining('Barely a word'), findsOneWidget);
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       final saved = (await db.getAllExerciseEntries()).single;
@@ -738,7 +762,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(_app(AddExerciseScreen(entry: saved)));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Very hard'));
+      await tester.tap(find.widgetWithText(TextButton, 'Clear'));
       await tester.pump();
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();

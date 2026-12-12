@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/utils/name_case.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../domain/effort.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../data/models/exercise_entry.dart';
 import '../../data/models/exercise_item.dart';
@@ -10,6 +9,7 @@ import '../../domain/exercise_matcher.dart';
 import '../../../../shared/services/database/database_provider.dart';
 import '../../../../shared/services/database/repositories/catalog_repository.dart';
 import '../../../../shared/widgets/name_suggestions.dart';
+import '../../../../shared/widgets/forms/effort_slider.dart';
 import '../../data/providers/exercise_providers.dart';
 import '../../../../shared/utils/date_utils.dart';
 import '../../../../shared/widgets/dialogs/delete_confirmation_dialog.dart';
@@ -31,6 +31,10 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
 
   /// How hard it felt (Borg CR10), or null when not said.
   int? _rpe;
+
+  /// Whether [_rpe] was copied from the last time this exercise was logged
+  /// and hasn't been touched since.
+  bool _rpeFromLast = false;
 
   // Run controllers
   final TextEditingController _distanceController = TextEditingController();
@@ -147,6 +151,10 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
       _fill(last);
       _paceMinutesController.clear();
       _paceSecondsController.clear();
+      if (_rpe == null && last.rpe != null) {
+        _rpe = last.rpe;
+        _rpeFromLast = true;
+      }
     });
   }
 
@@ -417,8 +425,8 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
     ];
   }
 
-  /// How hard it felt, on Borg's 1–10 scale by its words; optional, and
-  /// tapping the chosen one again clears it.
+  /// How hard it felt, on Borg's 1–10 scale; optional. A known exercise
+  /// starts where it was last time, so a repeat needs only Save.
   Widget _buildFelt() {
     final theme = Theme.of(context);
     return Card(
@@ -428,29 +436,21 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('How hard did it feel?', style: theme.textTheme.titleMedium),
-            const SizedBox(height: AppTheme.spacePulse2),
-            Wrap(
-              spacing: AppTheme.spacePulse2,
-              runSpacing: AppTheme.spacePulse2,
-              children: [
-                for (final MapEntry(key: rpe, value: label) in Effort.felt.entries)
-                  ChoiceChip(
-                    label: Text(label),
-                    selected: _rpe == rpe,
-                    onSelected: (on) => setState(() => _rpe = on ? rpe : null),
-                  ),
-              ],
-            ),
             const SizedBox(height: AppTheme.spacePulse1),
-            Text(
-              'Optional. Moderate is about a 5 out of 10; easier or harder changes the day’s effort.',
-              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            EffortSlider(
+              value: _rpe,
+              onChanged: (v) => setState(() {
+                _rpe = v;
+                _rpeFromLast = false;
+              }),
+              note: _rpeFromLast ? 'Same as last time. Drag if today was different.' : 'Optional. Easier or harder than moderate changes the day’s effort.',
             ),
           ],
         ),
       ),
     );
   }
+
 
   /// How long the game lasted, in minutes, with the usual lengths a tap away.
   Widget _buildSportForm() {
