@@ -59,6 +59,12 @@ class CatalogRepository {
   }
 
   /// The food whose name or alias matches [name], ignoring case.
+  Future<FoodItem?> foodById(int id) async {
+    final db = await _db.database;
+    final rows = await db.query('food_items', where: 'id = ?', whereArgs: [id], limit: 1);
+    return rows.isEmpty ? null : FoodItem.fromMap(rows.first);
+  }
+
   Future<FoodItem?> findFood(String name) async {
     final row = await _find('food_items', name);
     return row == null ? null : FoodItem.fromMap(row);

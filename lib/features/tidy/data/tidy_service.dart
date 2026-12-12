@@ -41,6 +41,19 @@ class TidyService {
   /// Names that may be two foods: "X with Y", "X w Y", "X + Y", "X, Y".
   static final _combined = RegExp(r'\s(?:w/?|with|\+|&)\s|,\s*\S', caseSensitive: false);
 
+  static const _filler = {'with', 'w', 'and', 'n', 'of', 'the', 'a'};
+
+  /// The same for names of one food in another order, case or spelling of
+  /// joins: "Egg Plain" and "Plain Egg", "BBQ Chicken W/rice" and "BBQ
+  /// Chicken with Rice", "Dumplings" and "Dumpling".
+  static String sameFoodKey(String name) {
+    final words = [
+      for (final w in RegExp(r'[a-z0-9]+').allMatches(name.toLowerCase()).map((m) => m.group(0)!))
+        if (!_filler.contains(w)) w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.substring(0, w.length - 1) : w,
+    ]..sort();
+    return words.join(' ');
+  }
+
   /// Where a name joins foods: "with", "w/", "+", "&", "and", a comma.
   static final _joins = RegExp(r'\s+(?:with|w/?|\+|&|and)\s+|\s*,\s*', caseSensitive: false);
 
@@ -175,10 +188,41 @@ class TidyService {
         }
       }
     }
+    fixes.insertAll(0, await _renames({for (final m in meals) m.name}));
     return TidyReport(
       fixes: [for (final f in fixes) if (!skip.contains(f.key)) f],
       flags: [for (final f in flags) if (!skip.contains(f.key)) f],
     );
+  }
+
+  /// Names among [inRange] that are another name's food: each goes to the
+  /// name used most, counting every entry.
+  Future<List<TidyFix>> _renames(Set<String> inRange) async {
+    final db = await _db.database;
+    final groups = <String, List<(String, int)>>{};
+    for (final r in await db.rawQuery('SELECT name, COUNT(*) AS n FROM meal_entries GROUP BY name')) {
+      final name = r['name'] as String;
+      final key = sameFoodKey(name);
+      if (key.isEmpty) continue;
+      (groups[key] ??= []).add((name, (r['n'] as num).toInt()));
+    }
+    return [
+      for (final group in groups.values)
+        if (group.length > 1)
+          for (final (name, n) in group)
+            if (inRange.contains(name) && name != _mostUsed(group)) TidyFix.rename(name: name, to: _mostUsed(group), count: n),
+    ];
+  }
+
+  /// The most used name, then the one in title case, then the first.
+  static String _mostUsed(List<(String, int)> group) {
+    final sorted = [...group]..sort((a, b) {
+        if (a.$2 != b.$2) return b.$2.compareTo(a.$2);
+        final aTidy = tidyName(a.$1) == a.$1, bTidy = tidyName(b.$1) == b.$1;
+        if (aTidy != bTidy) return aTidy ? -1 : 1;
+        return a.$1.compareTo(b.$1);
+      });
+    return sorted.first.$1;
   }
 
   /// The meal a lone side most likely came with: the nearest non-side on
@@ -423,7 +467,33 @@ class TidyService {
             if (meal.foodItemId != food) await _dropUnusedFood(txn, meal.foodItemId);
           });
           applied++;
-        case TidyFix.placeType when meal != null && !meal.placeOnly:
+        case TidyFix.renameType:
+          final from = fix.name!, to = fix.mainName!;
+          final oldFoods = {
+            for (final r in await db.query('meal_entries', columns: ['food_item_id'], where: 'name = ?', whereArgs: [from], distinct: true)) ?r['food_item_id'] as int?,
+          };
+          if (oldFoods.isEmpty && (await db.query('meal_entries', where: 'name = ?', whereArgs: [from], limit: 1)).isEmpty) break;
+          final target = await catalog.findFood(to);
+          final variant = oldFoods.isEmpty ? null : await catalog.foodById(oldFoods.first);
+          // The food keeps what it knows; what only the other name knew
+          // (calories, brand, price) comes along, and that name becomes an
+          // alias, so typing it finds the food.
+          final toId = await catalog.saveFood(FoodItem(
+            name: to,
+            aliases: [if (from.toLowerCase() != to.toLowerCase()) from],
+            kcal: target?.kcal == null ? variant?.kcal : null,
+            kcalSource: target?.kcal == null ? variant?.kcalSource : null,
+            lastPrice: target?.lastPrice == null ? variant?.lastPrice : null,
+            brand: target?.brand == null ? variant?.brand : null,
+          ));
+          await db.transaction((txn) async {
+            await txn.update('meal_entries', {'name': to, 'food_item_id': toId}, where: 'name = ?', whereArgs: [from]);
+            for (final id in oldFoods) {
+              if (id != toId) await _dropUnusedFood(txn, id);
+            }
+          });
+          applied++;
+                case TidyFix.placeType when meal != null && !meal.placeOnly:
           await db.update('meal_entries', {'place_only': 1}, where: 'id = ?', whereArgs: [meal.id]);
           applied++;
         case TidyFix.sideType when meal != null && !meal.isSide:
