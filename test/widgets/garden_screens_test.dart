@@ -327,7 +327,7 @@ void main() {
 
     await tester.tap(find.text('Journal').last);
     await tester.pumpAndSettle();
-    expect(find.textContaining(' garden'), findsOneWidget);
+    expect(find.text(DateFormat('MMMM').format(DateTime.now())), findsOneWidget);
     expect(find.byTooltip('Back to today'), findsNothing, reason: 'a tab has nothing to go back to');
 
     await tester.tap(find.bySemanticsLabel('Log something'));

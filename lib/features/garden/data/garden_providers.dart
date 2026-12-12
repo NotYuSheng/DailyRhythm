@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../journal/data/journal_month.dart';
+
 import '../../exercise/data/providers/effort_scale_provider.dart';
 
 import '../../../shared/models/day_checkin.dart';
@@ -50,6 +52,7 @@ void invalidateGardenDay(WidgetRef ref, DateTime day) {
   // tags count as routine.
   ref.invalidate(gardenDayProvider);
   ref.invalidate(gardenMonthProvider);
+  ref.invalidate(journalMonthProvider);
   ref.invalidate(gardenYearProvider);
   ref.invalidate(checkinProvider(day));
   ref.invalidate(momentsProvider(day));

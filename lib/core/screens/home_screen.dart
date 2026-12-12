@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:forui/forui.dart';
 import 'package:material_ui/material_ui.dart';
-import '../../features/garden/presentation/screens/garden_month_screen.dart';
+import '../../features/journal/presentation/journal_screen.dart';
 import '../../features/today/presentation/today_screen.dart';
 import '../../features/health/data/health_sync_service.dart';
 import '../../features/health/presentation/health_settings_card.dart';
@@ -40,7 +40,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   static const _screens = [
     TodayScreen(),
-    GardenMonthScreen(),
+    JournalScreen(),
     MetricsScreen(),
     SettingsScreen(),
   ];
