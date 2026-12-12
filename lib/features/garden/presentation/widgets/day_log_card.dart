@@ -30,6 +30,8 @@ import '../../../tags/data/providers/tag_providers.dart';
 import '../../data/garden_providers.dart';
 import '../../../tags/presentation/tag_icons.dart';
 import '../garden_style.dart';
+import '../../../../shared/widgets/ui/ui.dart';
+import 'package:forui/forui.dart';
 import '../../../tags/presentation/screens/tag_calendar_screen.dart';
 import '../screens/activities_screen.dart';
 
@@ -151,8 +153,7 @@ class DayLogCard extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Semantics(header: true, child: Text('Your day', style: nunito(20, FontWeight.w900, colors.ink))),
-        const SizedBox(height: 10),
+        const UiSectionLabel('Your day'),
         _Tile(
           tone: DayTone.sleep,
           icon: Icons.bedtime_outlined,
@@ -400,7 +401,7 @@ class _Tile extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 10),
       child: Material(
         color: colors.card,
-        borderRadius: BorderRadius.circular(22),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: context.theme.colors.border)),
         clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -422,9 +423,9 @@ class _Tile extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(label, style: nunito(13, FontWeight.w800, ink)),
-                          Text(headline, maxLines: 2, overflow: TextOverflow.ellipsis, style: nunito(19, FontWeight.w900, colors.ink)),
-                          Text(summary, maxLines: 2, overflow: TextOverflow.ellipsis, style: nunito(13, FontWeight.w700, colors.muted)),
+                          Text(label, style: uiText(13, FontWeight.w600, ink)),
+                          Text(headline, maxLines: 2, overflow: TextOverflow.ellipsis, style: uiText(17, FontWeight.w700, colors.ink)),
+                          Text(summary, maxLines: 2, overflow: TextOverflow.ellipsis, style: uiText(13, FontWeight.w400, colors.muted)),
                         ],
                       ),
                     ),
@@ -518,13 +519,13 @@ class _Item extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(text, style: nunito(14, FontWeight.w600, colors.ink)),
-                      if (detail != null) Text(detail!, style: nunito(12, FontWeight.w700, colors.muted)),
+                      Text(text, style: uiText(14, FontWeight.w500, colors.ink)),
+                      if (detail != null) Text(detail!, style: uiText(12, FontWeight.w500, colors.muted)),
                     ],
                   ),
                 ),
               ),
-              if (trailing != null) Text(trailing!, style: nunito(13, FontWeight.w700, colors.muted)),
+              if (trailing != null) Text(trailing!, style: uiText(13, FontWeight.w500, colors.muted)),
             ],
           ),
         ),
@@ -557,7 +558,7 @@ class _TagChip extends StatelessWidget {
             children: [
               Icon(tagIcon(tag), size: 16, color: tone.ink(context)),
               const SizedBox(width: 5),
-              Text(tag.name, style: nunito(13, FontWeight.w800, colors.ink)),
+              Text(tag.name, style: uiText(13, FontWeight.w600, colors.ink)),
             ],
           ),
         ),

@@ -4,7 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../garden/presentation/garden_style.dart';
-import '../../../garden/presentation/screens/garden_today_screen.dart';
+import '../../../today/presentation/today_screen.dart';
 import '../../data/models/metric_data.dart';
 import '../../data/models/period_overview.dart';
 import '../../data/providers/metrics_providers.dart';
@@ -339,7 +339,7 @@ class _CellState extends State<_Cell> {
         onTap: () => _tooltip.currentState?.ensureTooltipVisible(),
         onDoubleTap: widget.week
             ? null
-            : () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GardenTodayScreen(day: d.date))),
+            : () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => TodayScreen(day: d.date))),
         child: box,
       ),
     );

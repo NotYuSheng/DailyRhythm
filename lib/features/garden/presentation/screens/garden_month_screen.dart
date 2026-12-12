@@ -13,7 +13,8 @@ import '../../domain/plant.dart';
 import '../garden_style.dart';
 import '../../../tags/presentation/screens/tag_calendar_screen.dart';
 import '../widgets/plant_view.dart';
-import 'garden_today_screen.dart';
+import '../../../today/presentation/moment_tile.dart';
+import '../../../today/presentation/today_screen.dart';
 import 'year_gardens_screen.dart';
 
 /// A month as a garden: one pot per day, a plant in each logged one.
@@ -113,7 +114,7 @@ class _GardenMonthScreenState extends ConsumerState<GardenMonthScreen> {
                   // A plant opens its day; coming back, it stays picked.
                   onPick: (d) {
                     setState(() => _picked = d);
-                    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GardenTodayScreen(day: d)));
+                    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => TodayScreen(day: d)));
                   },
                 ),
                 const SizedBox(height: 14),
@@ -291,7 +292,6 @@ class _DayCard extends ConsumerWidget {
                 MomentTile(
                   moment: m,
                   tagNames: tags,
-                  colors: colors,
                   onTap: () async {
                     if (await showMomentSheet(context, day.date, entry: m)) invalidateGardenDay(ref, day.date);
                   },
@@ -304,7 +304,7 @@ class _DayCard extends ConsumerWidget {
                 style: TextButton.styleFrom(minimumSize: const Size(0, 44), foregroundColor: colors.accent),
                 onPressed: () => Navigator.push(
                   context,
-                  MaterialPageRoute<void>(builder: (_) => GardenTodayScreen(day: day.date)),
+                  MaterialPageRoute<void>(builder: (_) => TodayScreen(day: day.date)),
                 ),
                 child: Text('Open this day', style: nunito(14, FontWeight.w800, colors.accent)),
               ),

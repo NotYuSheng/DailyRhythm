@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../shared/services/database/database_provider.dart';
 import '../../../../shared/utils/date_utils.dart';
 import '../../../garden/presentation/garden_style.dart';
-import '../../../garden/presentation/screens/garden_today_screen.dart';
+import '../../../today/presentation/today_screen.dart';
 import '../../data/models/tag.dart';
 import '../../data/providers/tag_providers.dart';
 import '../tag_icons.dart';
@@ -243,7 +243,7 @@ class _Month extends StatelessWidget {
         shape: CircleBorder(side: day == today ? BorderSide(color: colors.accent, width: 1.5) : BorderSide.none),
         child: InkWell(
           customBorder: const CircleBorder(),
-          onTap: future ? null : () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GardenTodayScreen(day: day))),
+          onTap: future ? null : () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => TodayScreen(day: day))),
           child: Center(
             child: Text(
               '${day.day}',

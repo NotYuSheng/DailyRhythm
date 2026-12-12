@@ -2,7 +2,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../garden/presentation/garden_style.dart';
-import '../../../garden/presentation/screens/garden_today_screen.dart';
+import '../../../today/presentation/today_screen.dart';
 import '../../data/services/fun_facts_service.dart';
 
 /// How a fact's list is ordered.
@@ -137,7 +137,7 @@ class _Row extends StatelessWidget {
       trailing: row.valueText == null ? null : Text(row.valueText!, style: nunito(15, FontWeight.w800, colors.leaf)),
       onTap: date == null
           ? null
-          : () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GardenTodayScreen(day: date))),
+          : () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => TodayScreen(day: date))),
     );
   }
 }
