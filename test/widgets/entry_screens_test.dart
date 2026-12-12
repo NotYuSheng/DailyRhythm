@@ -410,6 +410,39 @@ void main() {
       expect(find.text('It has sides of its own, so it can’t be a side.'), findsOneWidget);
     });
 
+    testWidgets('its time and day can be changed, and its sides go with it', (tester) async {
+      tester.view.physicalSize = const Size(800, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final rice = await db.createMealEntry(MealEntry(date: pastDay, time: DateTime(2026, 10, 20, 12, 30), name: 'Chicken Rice', price: 5.5));
+      final soup = await db.createMealEntry(MealEntry(date: pastDay, time: DateTime(2026, 10, 20, 12, 30), name: 'Soup', sideOf: rice));
+      await tester.pumpWidget(_app(AddMealScreen(entry: (await db.getMealEntry(rice))!)));
+      await tester.pumpAndSettle();
+      expect(find.text('Tue 20 Oct'), findsOneWidget);
+      expect(tester.widget<TextField>(_field('Price (optional)')).controller!.text, '5.50');
+
+      await tester.tap(find.text('12:30'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListWheelScrollView).first, const Offset(0, -96));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Set '));
+      await tester.pumpAndSettle();
+      expect(find.text('14:30'), findsOneWidget);
+
+      await tester.tap(find.text('Tue 20 Oct'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('19'));
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      final saved = (await db.getMealEntry(rice))!;
+      expect((saved.date, saved.time), (DateTime(2026, 10, 19), DateTime(2026, 10, 19, 14, 30)));
+      final side = (await db.getMealEntry(soup))!;
+      expect((side.date, side.time, side.sideOf), (DateTime(2026, 10, 19), DateTime(2026, 10, 19, 14, 30), rice), reason: 'its side goes with it');
+    });
+
     testWidgets('offers usual foods and fills the last price', (tester) async {
       await seedFoods(db);
       await tester.pumpWidget(_app(AddMealScreen(date: pastDay)));
@@ -428,7 +461,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(_field('Meal Name'), 'Fried Rice');
       await tester.pumpAndSettle();
-      expect(find.text('Health 2/5 · fried'), findsOneWidget);
+      expect(find.text('Health 2/5'), findsOneWidget, reason: 'right under the name');
+      await tester.scrollUntilVisible(find.text('Health 2/5 · fried'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('Health 2/5 · fried'), findsOneWidget, reason: 'and below, to change');
     });
 
     testWidgets('suggests foods while typing and offers the agreed spelling', (tester) async {
