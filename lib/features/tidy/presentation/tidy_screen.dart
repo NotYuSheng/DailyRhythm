@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/services/database/database_provider.dart';
@@ -107,6 +108,22 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
 
   TidyService get _service => TidyService(ref.read(databaseProvider));
 
+  /// Keeps the screen on while it works, so the phone sleeping doesn't cut
+  /// it short.
+  static Future<void> _keepAwake(bool on) async {
+    try {
+      await (on ? WakelockPlus.enable() : WakelockPlus.disable());
+    } catch (_) {
+      // Not everywhere (tests, desktop); it works without.
+    }
+  }
+
+  @override
+  void dispose() {
+    _keepAwake(false);
+    super.dispose();
+  }
+
   Future<void> _check() async {
     final messenger = ScaffoldMessenger.of(context);
     setState(() {
@@ -116,6 +133,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
       _stop = false;
       _showLog = true;
     });
+    await _keepAwake(true);
     try {
       final found = await _service.check(_start, _end);
       var fixes = found.fixes;
@@ -140,6 +158,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
       _addLog('Stopped: ${e.toString().split('\n').first}');
       messenger.showSnackBar(SnackBar(content: Text('Stopped: $e')));
     } finally {
+      await _keepAwake(false);
       if (mounted) setState(() => _progress = null);
     }
   }
@@ -181,6 +200,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     final left = [for (final f in report.fixes) if (!_picked.contains(f.key)) f];
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _progress = 'Applying…');
+    await _keepAwake(true);
     try {
       final applied = await _service.apply(fixes, progress: (done, total) {
         if (mounted) setState(() => _progress = 'Applying $done of $total…');
@@ -190,6 +210,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
       _show(TidyReport(fixes: left, flags: report.flags));
       messenger.showSnackBar(SnackBar(content: Text('Tidied $applied ${applied == 1 ? 'entry' : 'entries'}')));
     } finally {
+      await _keepAwake(false);
       if (mounted) setState(() => _progress = null);
     }
   }
@@ -386,7 +407,24 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     }
     final picked = report == null ? 0 : report.fixes.where((f) => _picked.contains(f.key)).length;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title ?? 'Tidy up')),
+      appBar: AppBar(
+        title: Text(widget.title ?? 'Tidy up'),
+        actions: [
+          PopupMenuButton<void>(
+            enabled: !busy,
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                onTap: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  await TidyService.forgetAnswers();
+                  messenger.showSnackBar(const SnackBar(content: Text('The next check asks the AI about every food again')));
+                },
+                child: const Text('Ask the AI about every food again'),
+              ),
+            ],
+          ),
+        ],
+      ),
       body: ListView.builder(
         padding: const EdgeInsets.fromLTRB(AppTheme.spacePulse3, AppTheme.spacePulse3, AppTheme.spacePulse3, 96),
         itemCount: rows.length + items.length,

@@ -162,9 +162,22 @@ void main() {
 
     lines.clear();
     batches = 0;
+    expect((await tidy.askAi(ai, day, day, log: lines.add)).length, 2, reason: 'the kept answers still suggest');
+    expect(batches, 0, reason: 'asked before, so not again');
+    expect(lines, ['25 foods were asked about before; using those answers.', 'Nothing new to ask.']);
+
+    await TidyService.forgetAnswers();
+    lines.clear();
     await tidy.askAi(ai, day, day, log: lines.add, stopped: () => batches == 1);
     expect(batches, 1);
     expect(lines.last, 'Stopped after 20 foods. Keeping what came back.');
+
+    // Cut short, the next check asks only about the rest.
+    lines.clear();
+    batches = 0;
+    await tidy.askAi(ai, day, day, log: lines.add);
+    expect(batches, 1);
+    expect(lines.take(2), ['20 foods were asked about before; using those answers.', '5 different foods to ask about, 20 at a time.']);
   });
   test('a meal that is only a restaurant becomes a meal there: a typical meal’s calories, not scored', () async {
     final dtf = await meal('din tai fung', price: 32);
