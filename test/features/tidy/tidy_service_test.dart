@@ -39,6 +39,16 @@ void main() {
     expect((await tidy.check(day, day)).fixes, isEmpty, reason: 'dismissed stays dismissed');
   });
 
+  test('a drink logged as a meal is suggested as a drink, and applies with its alcohol', () async {
+    await meal('Teh Peng');
+    final wine = await meal('Red Wine', hour: 20);
+    final fixes = (await tidy.check(day, day)).fixes;
+    expect([for (final f in fixes) (f.type, f.name, f.kind)], [(TidyFix.kindType, 'Teh Peng', MealKind.drink), (TidyFix.kindType, 'Red Wine', MealKind.drink)]);
+    await tidy.apply(fixes);
+    final saved = (await db.getMealEntry(wine))!;
+    expect((saved.kind, saved.alcohol), (MealKind.drink, true));
+  });
+
   test('a suggestions file applies: brand, snack, split and side', () async {
     final chop = await meal('Chicken chop w coleslaw', price: 9);
     final kopi = await meal('Kopi', hour: 15);

@@ -10,6 +10,7 @@ import '../../../shared/utils/name_case.dart';
 import '../../ai/data/ai_client.dart';
 import '../../meals/data/models/food_item.dart';
 import '../../meals/data/models/meal_entry.dart';
+import '../../meals/domain/drinks.dart';
 import '../domain/tidy_item.dart';
 
 typedef TidyProgress = void Function(int done, int total);
@@ -70,6 +71,10 @@ class TidyService {
         if (!m.isSide && !hasSides.contains(m.id) && _sideLike.hasMatch(m.name)) {
           final main = _mainFor(m, day);
           if (main != null) fixes.add(TidyFix.side(mealId: m.id!, name: m.name, date: m.date, mainId: main.id!, mainName: main.name));
+        }
+        // A drink by its name, logged as a meal or snack.
+        if (!m.isDrink && Drinks.isDrink(m.name) && !hasSides.contains(m.id)) {
+          fixes.add(TidyFix.kind(mealId: m.id!, name: m.name, date: m.date, kind: MealKind.drink));
         }
         if (_combined.hasMatch(m.name) && !hasSides.contains(m.id)) {
           flags.add(TidyFlag(mealId: m.id!, name: m.name, date: m.date, reason: 'May be two foods; the AI can split it'));
@@ -145,7 +150,9 @@ class TidyService {
       if (parts.length > 1 && !hasSides.contains(m.id)) {
         fixes.add(TidyFix.split(mealId: m.id!, name: m.name, date: m.date, parts: parts));
       }
-      if (a['kind'] == 'snack' && !m.isSnack) fixes.add(TidyFix.kind(mealId: m.id!, name: m.name, date: m.date, kind: 'snack'));
+      if (a['kind'] case final kind? when (kind == MealKind.snack || kind == MealKind.drink) && m.kind != kind) {
+        fixes.add(TidyFix.kind(mealId: m.id!, name: m.name, date: m.date, kind: kind as String));
+      }
       final brand = a['brand'];
       if (brand is String && brand.trim().isNotEmpty && foods[m.name.toLowerCase()]?.brand == null && branded.add(m.name.toLowerCase())) {
         fixes.add(TidyFix.brand(name: m.name, brand: brand.trim()));
@@ -156,7 +163,7 @@ class TidyService {
 
   static const _prompt =
       'You tidy a food diary from Singapore. For each line (one food as logged) answer:\n'
-      '- "kind": "meal" or "snack" (snacks, desserts, drinks, bread, kueh, fruit, small bites).\n'
+      '- "kind": "meal", "snack" (desserts, bread, kueh, fruit, small bites) or "drink" (coffee, tea, juice, soft drinks, bubble tea, beer, wine).\n'
       '- "parts": only when the line joins separately ordered items ("McSpicy with 4 pc nuggets" -> ["McSpicy", "4 pc nuggets"]), '
       'the main first; [] for one dish even with "and"/"with" ("Fish and chips", "Chicken rice", "Maggi with egg").\n'
       '- "brand": the chain or brand it is clearly from ("McDonald\'s", "KFC", "Old Chang Kee"), or null for a generic dish.\n'
@@ -199,8 +206,10 @@ class TidyService {
             await catalog.saveFood(FoodItem(name: food.name, brand: fix.brand));
             applied++;
           }
-        case TidyFix.kindType when meal != null && !meal.isSide:
-          await db.update('meal_entries', {'kind': fix.kind}, where: 'id = ? OR side_of = ?', whereArgs: [meal.id, meal.id]);
+        case TidyFix.kindType when meal != null && (!meal.isSide || fix.kind == MealKind.drink):
+          fix.kind == MealKind.drink
+              ? await db.update('meal_entries', {'kind': fix.kind, 'alcohol': Drinks.isAlcohol(meal.name) ? 1 : 0}, where: 'id = ?', whereArgs: [meal.id])
+              : await db.update('meal_entries', {'kind': fix.kind}, where: "id = ? OR (side_of = ? AND kind != 'drink')", whereArgs: [meal.id, meal.id]);
           applied++;
         case TidyFix.splitType when meal != null && !meal.isSide:
           // Foods first: the catalog has its own transactions.

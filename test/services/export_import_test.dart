@@ -58,7 +58,8 @@ Future<void> _seed(DatabaseService db) async {
     changes: const [PlateChange('Soup', swapFor: 'Chilli')],
     mods: const ['less_oil', 'Extra chilli'],
   ));
-  await db.createMealEntry(MealEntry(date: _old, time: DateTime(2021, 9, 10, 12), name: 'Barley', price: 1.6, sideOf: lunch));
+  await db.createMealEntry(MealEntry(date: _old, time: DateTime(2021, 9, 10, 12), name: 'Barley', price: 1.6, sideOf: lunch, kind: MealKind.drink));
+  await db.createMealEntry(MealEntry(date: _old, time: DateTime(2021, 9, 10, 20), name: 'Tiger Beer', price: 8, kind: MealKind.drink, alcohol: true));
   await db.createMealEntry(
     MealEntry(date: _old, time: DateTime(2021, 9, 10, 16), name: 'Banana, "ripe"', notes: 'line one\nline two', kind: MealKind.snack),
   );
@@ -131,7 +132,7 @@ Future<Map<String, Object>> _snapshot(DatabaseService db) async {
     'sleep': [for (final e in await db.getAllSleepEntries()) [e.date, e.wakeUpTime, e.sleepTime, e.totalHours, e.napHours]],
     'naps': [for (final e in await db.getAllNapEntries()) [e.date, e.startTime, e.durationHours]],
     // Sorted: a side shares its meal's time, so their order follows IDs.
-    'meals': _sorted([for (final e in await db.getAllMealEntries()) [e.date, e.time, e.name, e.quantity, e.price, e.tags, e.notes, e.healthTags, e.kind]]),
+    'meals': _sorted([for (final e in await db.getAllMealEntries()) [e.date, e.time, e.name, e.quantity, e.price, e.tags, e.notes, e.healthTags, e.kind, e.alcohol]]),
     // v20: a side by its meal's name, since IDs differ on a fresh install.
     'sides': [
       for (final e in await db.getAllMealEntries())

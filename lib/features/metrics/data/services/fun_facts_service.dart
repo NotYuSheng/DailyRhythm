@@ -247,6 +247,7 @@ class FunFactsService {
       };
       final meals = perKind[MealKind.meal];
       final snacks = perKind[MealKind.snack];
+      final drinks = perKind[MealKind.drink];
       facts.add(FunFact(
         kind: FactKind.spend,
         title: 'Food spending',
@@ -254,6 +255,7 @@ class FunFactsService {
         detail: [
           if (meals != null) '\$${_money.format(meals.each)} a meal on average',
           if (snacks != null) '\$${_money.format(snacks.each)} a snack',
+          if (drinks != null) '\$${_money.format(drinks.each)} a drink',
         ].join(', '),
         details: () async => FactDetail(
           title: 'Spending by food',

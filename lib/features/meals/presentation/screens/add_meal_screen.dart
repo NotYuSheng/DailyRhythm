@@ -13,6 +13,7 @@ import '../../data/services/calorie_lookup.dart';
 import '../../domain/calorie_estimator.dart';
 import '../../domain/diet_score.dart';
 import '../../domain/modifiers.dart';
+import '../../domain/drinks.dart';
 import '../../domain/plate.dart';
 import '../../domain/portion.dart';
 import '../../domain/food_matcher.dart';
@@ -82,8 +83,24 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
   final FocusNode _nameFocus = FocusNode();
   String? _foodSource;
 
-  /// Meal or snack, for a food of its own.
+  /// Meal, snack or drink, for a food of its own; a side is its meal's
+  /// kind unless it's a drink.
   late String _kind = widget.entry?.kind ?? widget.sideOf?.kind ?? MealKind.meal;
+
+  /// Whether a drink had alcohol.
+  late bool _alcohol = widget.entry?.alcohol ?? false;
+
+  /// Whether meal, snack or drink was picked here; until then a new entry
+  /// follows its food's last time, or a guess from the name.
+  late bool _kindEdited = widget.entry != null;
+
+  /// Each food's kind and alcohol the last time it was logged.
+  Map<int, (String, bool)> _lastKind = const {};
+
+  /// For a side: whether it cost extra, rather than coming with the meal.
+  late bool _sidePaid = widget.entry?.price != null;
+
+  bool get _isSide => widget.sideOf != null || _sideOf != null;
 
   /// The meal this is a side of, by id; null for its own meal or snack.
   late int? _sideOf = widget.sideOf?.id ?? widget.entry?.sideOf;
@@ -140,6 +157,7 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
         // A known food brings its brand, unless one was typed.
         if (!_brandEdited) _brandController.text = _matcher.exact(_nameController.text)?.item.brand ?? '';
         _followFoodMods();
+        _followFoodKind();
       }),
     );
     _quantityController.addListener(
@@ -155,13 +173,15 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
     final foods = await catalog.foodsWithUses();
     final usual = widget.entry == null ? await catalog.usualFoods(_date) : const <FoodChoice>[];
     final lastMods = <int, List<String>>{};
+    final lastKind = <int, (String, bool)>{};
     for (final r in await (await ref.read(databaseProvider).database).query(
       'meal_entries',
-      columns: ['food_item_id', 'changes'],
+      columns: ['food_item_id', 'changes', 'kind', 'alcohol'],
       where: 'food_item_id IS NOT NULL',
       orderBy: 'date, time, id',
     )) {
       lastMods[r['food_item_id'] as int] = Plate.decodeMods(r['changes']);
+      lastKind[r['food_item_id'] as int] = (MealKind.of(r['kind']), r['alcohol'] == 1);
     }
     if (mounted) {
       setState(() {
@@ -169,6 +189,8 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
         _sideNames = {for (final f in foods) ...f.item.comesWith}.toList()..sort();
         _lastMods = lastMods;
         _followFoodMods();
+        _lastKind = lastKind;
+        _followFoodKind();
         _brands = {for (final f in foods) ?f.item.brand}.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
         if (!_brandEdited) _brandController.text = _matcher.exact(_nameController.text)?.item.brand ?? '';
         // Your own words count most: a dish you log is spelt your way.
@@ -211,7 +233,8 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
       _nameController.text = food.name;
       _nameController.selection = TextSelection.collapsed(offset: food.name.length);
       if (!_brandEdited) _brandController.text = food.brand ?? '';
-      if (_priceController.text.trim().isEmpty && food.lastPrice != null) {
+      // A side that comes with its meal has no price to fill.
+      if (_priceController.text.trim().isEmpty && food.lastPrice != null && (!_isSide || _sidePaid)) {
         _priceController.text = _formatPrice(food.lastPrice!);
       }
     });
@@ -449,6 +472,24 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
   /// Meal or snack, or for a side, which meal it goes with. An existing
   /// food can be made a side of another meal that day (logged apart before
   /// sides existed), unless it has sides of its own.
+  /// A new entry is a drink, with or without alcohol, as its food was last
+  /// time, or as its name reads; else what it was last time. Until picked.
+  void _followFoodKind() {
+    if (_kindEdited) return;
+    final name = _nameController.text;
+    final last = _lastKind[_matcher.exact(name)?.item.id];
+    final drink = last != null ? last.$1 == MealKind.drink : Drinks.isDrink(name);
+    if (drink) {
+      _kind = MealKind.drink;
+      _alcohol = last?.$2 ?? Drinks.isAlcohol(name);
+    } else if (_kind == MealKind.drink) {
+      _kind = widget.sideOf?.kind ?? (last?.$1 ?? MealKind.meal);
+      _alcohol = false;
+    } else if (last != null && !_isSide) {
+      _kind = last.$1;
+    }
+  }
+
   /// A new meal of a known food is made as it was last time, until changed.
   void _followFoodMods() {
     if (widget.entry != null || _modsEdited) return;
@@ -684,6 +725,13 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
         if (m.id != id && !m.isSide) m,
     ];
     final theme = Theme.of(context);
+    // Picking meal or snack makes it its own; a drink can go with a meal.
+    void pick(String kind, {bool alone = false}) => setState(() {
+          _kind = kind;
+          _kindEdited = true;
+          if (alone) _sideOf = null;
+          if (kind != MealKind.drink) _alcohol = false;
+        });
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(AppTheme.spacePulse3),
@@ -692,9 +740,18 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
           children: [
             Text('This was', style: theme.textTheme.titleMedium),
             const SizedBox(height: AppTheme.spacePulse2),
-            if (widget.sideOf case final main?)
-              Text('A side with ${main.name}', style: theme.textTheme.bodyMedium)
-            else
+            if (widget.sideOf case final main?) ...[
+              Text('A side with ${main.name}', style: theme.textTheme.bodyMedium),
+              const SizedBox(height: AppTheme.spacePulse2),
+              Wrap(
+                spacing: AppTheme.spacePulse2,
+                runSpacing: AppTheme.spacePulse2,
+                children: [
+                  ChoiceChip(label: const Text('Food'), selected: _kind != MealKind.drink, onSelected: (_) => pick(main.kind)),
+                  ChoiceChip(label: const Text('A drink'), selected: _kind == MealKind.drink, onSelected: (_) => pick(MealKind.drink)),
+                ],
+              ),
+            ] else
               Wrap(
                 spacing: AppTheme.spacePulse2,
                 runSpacing: AppTheme.spacePulse2,
@@ -702,21 +759,28 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
                   ChoiceChip(
                     label: const Text('A meal'),
                     selected: _sideOf == null && _kind == MealKind.meal,
-                    onSelected: (_) => setState(() {
-                      _kind = MealKind.meal;
-                      _sideOf = null;
-                    }),
+                    onSelected: (_) => pick(MealKind.meal, alone: true),
                   ),
                   ChoiceChip(
                     label: const Text('A snack'),
                     selected: _sideOf == null && _kind == MealKind.snack,
-                    onSelected: (_) => setState(() {
-                      _kind = MealKind.snack;
-                      _sideOf = null;
-                    }),
+                    onSelected: (_) => pick(MealKind.snack, alone: true),
                   ),
+                  // A drink can still go with a meal, below.
+                  ChoiceChip(label: const Text('A drink'), selected: _kind == MealKind.drink, onSelected: (_) => pick(MealKind.drink)),
                 ],
               ),
+            if (_kind == MealKind.drink) ...[
+              const SizedBox(height: AppTheme.spacePulse2),
+              Wrap(
+                spacing: AppTheme.spacePulse2,
+                runSpacing: AppTheme.spacePulse2,
+                children: [
+                  ChoiceChip(label: const Text('No alcohol'), selected: !_alcohol, onSelected: (_) => setState(() => _alcohol = false)),
+                  ChoiceChip(label: const Text('Alcoholic'), selected: _alcohol, onSelected: (_) => setState(() => _alcohol = true)),
+                ],
+              ),
+            ],
             if (widget.sideOf == null && !hasSides && mains.isNotEmpty) ...[
               const SizedBox(height: AppTheme.spacePulse3),
               Text('Or a side with', style: theme.textTheme.titleSmall),
@@ -829,10 +893,37 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
                 child: Card(
                   child: Padding(
                     padding: const EdgeInsets.all(AppTheme.spacePulse3),
-                    child: TextField(
-                      controller: _priceController,
-                      decoration: const InputDecoration(labelText: 'Price (optional)', hintText: 'Enter amount', prefixText: '\$ '),
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // A side either came with its meal or cost extra.
+                        if (_isSide) ...[
+                          SegmentedButton<bool>(
+                            showSelectedIcon: false,
+                            segments: const [
+                              ButtonSegment(value: false, label: FittedBox(fit: BoxFit.scaleDown, child: Text('With the meal'))),
+                              ButtonSegment(value: true, label: FittedBox(fit: BoxFit.scaleDown, child: Text('Paid extra'))),
+                            ],
+                            selected: {_sidePaid},
+                            onSelectionChanged: (v) => setState(() => _sidePaid = v.first),
+                          ),
+                          if (!_sidePaid)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text('Its cost is in the meal’s price', style: Theme.of(context).textTheme.bodySmall),
+                            ),
+                        ],
+                        if (!_isSide || _sidePaid)
+                          TextField(
+                            controller: _priceController,
+                            decoration: InputDecoration(
+                              labelText: _isSide ? 'Extra cost' : 'Price (optional)',
+                              hintText: 'Enter amount',
+                              prefixText: '\$ ',
+                            ),
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          ),
+                      ],
                     ),
                   ),
                 ),
@@ -916,8 +1007,8 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
           _buildKind(),
           const SizedBox(height: AppTheme.spacePulse3),
 
-          // Where it came from (one choice)
-          Card(
+          // Where it came from (one choice); a side is from where its meal was.
+          if (!_isSide) Card(
             child: Padding(
               padding: const EdgeInsets.all(AppTheme.spacePulse3),
               child: Column(
@@ -1044,9 +1135,10 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
       return;
     }
 
-    // Price is optional (fruit, snacks and free food often have none)
+    // Price is optional (fruit, snacks and free food often have none); a
+    // side that came with its meal has none of its own.
     double? price;
-    final priceText = _priceController.text.trim();
+    final priceText = _isSide && !_sidePaid ? '' : _priceController.text.trim();
     if (priceText.isNotEmpty) {
       price = double.tryParse(priceText);
       if (price == null || price < 0) {
@@ -1164,13 +1256,14 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
         // Legacy free-text tags on older meals are kept as they were.
         tags: widget.entry?.tags ?? const [],
         notes: _notesController.text.trim().isNotEmpty ? _notesController.text.trim() : null,
-        foodSource: _foodSource,
+        foodSource: main == null ? _foodSource : main.foodSource,
         foodItemId: foodItemId,
         currency: widget.entry?.currency ?? 'SGD',
         rawText: widget.entry?.rawText,
         timeKnown: main?.timeKnown ?? widget.entry?.timeKnown ?? true,
         healthTags: plateDecides ? plateTags : (_rememberTags ? null : tags),
-        kind: main?.kind ?? _kind,
+        kind: main == null || _kind == MealKind.drink ? _kind : main.kind,
+        alcohol: _kind == MealKind.drink && _alcohol,
         changes: changes,
         mods: mods,
         sideOf: main?.id,
