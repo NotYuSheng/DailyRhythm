@@ -4,6 +4,7 @@ import 'barcode_screen.dart';
 import '../../../ai/data/ai_client.dart';
 import '../../../ai/data/ai_providers.dart';
 
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -743,10 +744,14 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
     final day = ref.watch(mealEntriesProvider(_date)).value ?? const <MealEntry>[];
     final id = widget.entry?.id;
     final hasSides = id != null && day.any((m) => m.sideOf == id);
+    // Closest in time first: a side came with the meal it was eaten with.
+    final at = widget.entry?.time ?? DateTime.now();
     final mains = [
       for (final m in day)
         if (m.id != id && !m.isSide) m,
-    ];
+    ]..sort((a, b) => a.time.difference(at).abs().compareTo(b.time.difference(at).abs()));
+    final clock = DateFormat.jm();
+    final current = [for (final m in mains) if (m.id == _sideOf) m].firstOrNull;
     final theme = Theme.of(context);
     // Picking meal or snack makes it its own; a drink can go with a meal.
     void pick(String kind, {bool alone = false}) => setState(() {
@@ -806,16 +811,29 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
             ],
             if (widget.sideOf == null && !hasSides && mains.isNotEmpty) ...[
               const SizedBox(height: AppTheme.spacePulse3),
-              Text('Or a side with', style: theme.textTheme.titleSmall),
+              Text('Or a side that came with', style: theme.textTheme.titleSmall),
+              Text(
+                current == null
+                    ? 'Pick the meal it was part of; it moves under that meal.'
+                    : 'A side of ${current.name}. Pick A meal or A snack above to make it its own again.',
+                style: theme.textTheme.bodySmall,
+              ),
               const SizedBox(height: AppTheme.spacePulse2),
               Wrap(
                 spacing: AppTheme.spacePulse2,
                 runSpacing: AppTheme.spacePulse2,
                 children: [
                   for (final m in mains)
-                    ChoiceChip(label: Text(m.name), selected: _sideOf == m.id, onSelected: (on) => setState(() => _sideOf = on ? m.id : null)),
+                    ChoiceChip(
+                      label: Text(m.timeKnown ? '${m.name} · ${clock.format(m.time)}' : m.name),
+                      selected: _sideOf == m.id,
+                      onSelected: (on) => setState(() => _sideOf = on ? m.id : null),
+                    ),
                 ],
               ),
+            ] else if (hasSides) ...[
+              const SizedBox(height: AppTheme.spacePulse2),
+              Text('It has sides of its own, so it can’t be a side.', style: theme.textTheme.bodySmall),
             ],
           ],
         ),
@@ -921,6 +939,11 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
               ),
             ),
           ),
+          const SizedBox(height: AppTheme.spacePulse3),
+
+          // Meal, snack, drink or a side: near the top, as it's what a
+          // mistaken entry most often needs.
+          _buildKind(),
           const SizedBox(height: AppTheme.spacePulse3),
 
           // Quantity and Price (Side by Side)
@@ -1055,9 +1078,6 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
               ),
             ),
           ),
-          const SizedBox(height: AppTheme.spacePulse3),
-
-          _buildKind(),
           const SizedBox(height: AppTheme.spacePulse3),
 
           // Where it came from (one choice); a side is from where its meal was.

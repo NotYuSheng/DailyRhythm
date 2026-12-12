@@ -312,9 +312,18 @@ void main() {
       addTearDown(tester.view.reset);
       final fillet = await db.createMealEntry(MealEntry(date: pastDay, time: DateTime(2026, 10, 20, 19), name: 'McFillet', price: 6.4));
       final wings = await db.createMealEntry(MealEntry(date: pastDay, time: DateTime(2026, 10, 20, 19, 2), name: 'McWings', price: 3.6));
+      await db.createMealEntry(MealEntry(date: pastDay, time: DateTime(2026, 10, 20, 8), name: 'Kaya Toast'));
       await tester.pumpWidget(_app(AddMealScreen(entry: (await db.getMealEntry(wings))!)));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'McFillet'));
+      // Its meal at that time first, with times to tell them apart.
+      final fillet7pm = find.ancestor(of: find.textContaining('McFillet · 7:00'), matching: find.byType(ChoiceChip));
+      final toast = find.ancestor(of: find.textContaining('Kaya Toast · 8:00'), matching: find.byType(ChoiceChip));
+      expect(tester.getTopLeft(fillet7pm).dx, lessThan(tester.getTopLeft(toast).dx));
+      // Near the top: above quantity and price.
+      expect(tester.getTopLeft(fillet7pm).dy, lessThan(tester.getTopLeft(_field('Qty')).dy));
+      await tester.tap(fillet7pm);
+      await tester.pump();
+      expect(find.text('A side of McFillet. Pick A meal or A snack above to make it its own again.'), findsOneWidget);
       await tester.pump();
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
@@ -325,7 +334,8 @@ void main() {
       await tester.pumpWidget(const SizedBox()); // Save popped the last screen
       await tester.pumpWidget(_app(AddMealScreen(entry: (await db.getMealEntry(fillet))!)));
       await tester.pumpAndSettle();
-      expect(find.text('Or a side with'), findsNothing);
+      expect(find.text('Or a side that came with'), findsNothing);
+      expect(find.text('It has sides of its own, so it can’t be a side.'), findsOneWidget);
     });
 
     testWidgets('offers usual foods and fills the last price', (tester) async {
@@ -442,6 +452,9 @@ void main() {
     });
 
     testWidgets('typed calories become the food\'s, per serving', (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(_app(AddMealScreen(date: pastDay)));
       await tester.enterText(_field('Meal Name'), 'Laksa');
       await tester.enterText(_field('Qty'), '2');
@@ -544,6 +557,9 @@ void main() {
     });
 
     testWidgets('a new food starts with an estimate, which typing replaces', (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await CatalogRepository(db).saveFood(FoodItem(name: 'Laksa', kcal: 590, kcalSource: 'user'));
       await db.createMealEntry(MealEntry(date: DateTime(2026, 10, 1), time: DateTime(2026, 10, 1, 12), name: 'Laksa'));
       await tester.pumpWidget(_app(AddMealScreen(date: pastDay)));
@@ -893,6 +909,9 @@ void main() {
 
 void _barcodeTests() {
   testWidgets('a barcode fills the name, brand and a serving\'s calories; an unknown one says so', (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
     await openTestDatabase();
     addTearDown(closeTestDatabase);
