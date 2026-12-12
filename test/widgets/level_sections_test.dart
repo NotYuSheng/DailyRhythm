@@ -14,7 +14,7 @@ void main() {
   final range = DateRange.month(DateTime(2026, 11, 9), today: DateTime(2026, 11, 9));
   final key = GlobalKey();
 
-  Future<void> pump(WidgetTester tester, LevelReport report, {bool calories = false, bool days = false}) async {
+  Future<void> pump(WidgetTester tester, LevelReport report, {bool calories = false, bool days = false, bool spending = false}) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(1080, 1800);
     tester.view.devicePixelRatio = 3;
@@ -28,7 +28,7 @@ void main() {
         foodSpendReportProvider.overrideWith((ref, r) async => report),
         dailyFoodSpendProvider.overrideWith((ref, r) async => (DateTime(2026, 11, 1), DateTime(2026, 11, 9), {DateTime(2026, 11, 2): 12.5, DateTime(2026, 11, 6): 31.0, DateTime(2026, 11, 7): 8.0})),
       ],
-      child: MaterialApp(home: Scaffold(body: SingleChildScrollView(padding: const EdgeInsets.all(16), child: RepaintBoundary(key: key, child: days ? HowDaysWentSection(range: range) : calories ? FoodSection(range: range) : EffortSection(range: range))))),
+      child: MaterialApp(home: Scaffold(body: SingleChildScrollView(padding: const EdgeInsets.all(16), child: RepaintBoundary(key: key, child: days ? HowDaysWentSection(range: range) : calories || spending ? FoodSection(range: range, spending: spending) : EffortSection(range: range))))),
     ));
     await tester.pumpAndSettle();
   }
@@ -79,14 +79,13 @@ void main() {
     expect(find.text('Averaged 3.2/5, up from 2.9 last month'), findsOneWidget);
   });
 
-  testWidgets('food switches to spending: a day on average, in all, and each day as a bar', (tester) async {
+  testWidgets('food spending: a day on average, in all, and each day as a bar', (tester) async {
     await pump(
       tester,
       const LevelReport(byLevel: [0, 1, 1, 1, 0], days: 9, byWeekday: [[0, 1, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 1, 0], [0, 0, 1, 0, 0], [0, 0, 0, 0, 0]], average: 17.17, previousAverage: 14, perWeek: 2.3, previousPerWeek: 3),
-      calories: true,
+      spending: true,
     );
-    await tester.tap(find.text('Spending'));
-    await tester.pumpAndSettle();
+    expect(find.text('Food spending'), findsOneWidget);
     expect(find.text('\$17'), findsOneWidget);
     expect(find.text('\$52'), findsOneWidget, reason: 'three days at \$17.17');
     expect(find.text('\$17 a day, up from \$14 last month'), findsOneWidget);

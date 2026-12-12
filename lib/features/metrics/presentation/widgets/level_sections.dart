@@ -49,9 +49,12 @@ class EffortSection extends ConsumerWidget {
 /// overview colours them (against your range when the profile gives one),
 /// or how healthy the meals were.
 class FoodSection extends ConsumerStatefulWidget {
-  const FoodSection({super.key, required this.range});
+  const FoodSection({super.key, required this.range, this.spending = false});
 
   final DateRange range;
+
+  /// What was spent on food, alone; otherwise calories or health.
+  final bool spending;
 
   @override
   ConsumerState<FoodSection> createState() => _FoodSectionState();
@@ -60,7 +63,7 @@ class FoodSection extends ConsumerStatefulWidget {
 class _FoodSectionState extends ConsumerState<FoodSection> {
   static final _number = NumberFormat.decimalPattern();
   /// 0 calories, 1 health, 2 spending.
-  var _chosen = 0;
+  late var _chosen = widget.spending ? 2 : 0;
   static final _money = NumberFormat.simpleCurrency(name: 'SGD', decimalDigits: 0);
 
   @override
@@ -68,12 +71,12 @@ class _FoodSectionState extends ConsumerState<FoodSection> {
     final range = widget.range;
     String k(double v) => _number.format(v.round());
     void choose(int i) => setState(() => _chosen = i);
-    const choices = ['Calories', 'Health', 'Spending'];
+    const choices = ['Calories', 'Health'];
     String money(double v) => _money.format(v).replaceFirst('SGD', '\$');
 
     if (_chosen == 2) {
       return LevelCard(
-        title: 'Food',
+        title: 'Food spending',
         subtitle: 'What you spent on food each day',
         empty: 'Add prices to meals to see your food spending.',
         report: ref.watch(foodSpendReportProvider(range)),
@@ -93,9 +96,6 @@ class _FoodSectionState extends ConsumerState<FoodSection> {
         extra: _DailySpend(range: range, money: money),
         note: 'Only meals with a price count. A side that came with its meal adds nothing; an add-on with its own price does.',
         weekdayNoun: 'spending',
-        choices: choices,
-        chosen: 2,
-        onChoose: choose,
       );
     }
 

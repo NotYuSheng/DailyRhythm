@@ -20,6 +20,14 @@ import '../widgets/glance_section.dart';
 import 'package:forui/forui.dart';
 import '../../../../shared/widgets/ui/ui.dart';
 
+/// Recomputes everything Insights shows, for when entries may have changed
+/// since it was last built (it stays alive when switching tabs).
+void invalidateInsights(WidgetRef ref) {
+  invalidateMetrics(ref);
+  ref.invalidate(periodGardenProvider);
+  ref.invalidate(periodMomentsProvider);
+}
+
 class MetricsScreen extends ConsumerStatefulWidget {
   const MetricsScreen({super.key, this.month});
 
@@ -97,7 +105,7 @@ class _MetricsScreenState extends ConsumerState<MetricsScreen> {
         const WeeklyGuideSection(),
         WeightSection(range: range),
       ],
-      _Area.money => [
+      _Area.food => [
         PeriodOverviewSection(
           scale: scale,
           range: range,
@@ -105,7 +113,11 @@ class _MetricsScreenState extends ConsumerState<MetricsScreen> {
           parts: const {OverviewPart.days, OverviewPart.foodTable},
         ),
         FoodSection(range: range),
+      ],
+      _Area.money => [
         MoneySection(range: range),
+        FoodSection(range: range, spending: true),
+        PeriodOverviewSection(scale: scale, range: range, parts: const {OverviewPart.moneyTable}),
       ],
     };
 
@@ -293,7 +305,8 @@ enum _Area {
   overview('Overview'),
   sleep('Sleep'),
   mood('Mood'),
-  exercise('Exercise'),
+  exercise('Move'),
+  food('Food'),
   money('Money');
 
   const _Area(this.label);

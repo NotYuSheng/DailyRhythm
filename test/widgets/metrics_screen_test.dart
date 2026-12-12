@@ -13,6 +13,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:daily_rhythm/shared/models/spending_entry.dart';
 import 'package:daily_rhythm/shared/services/database/repositories/spending_repository.dart';
 
+import 'package:daily_rhythm/features/journal/data/models/journal_entry.dart';
+import 'package:daily_rhythm/shared/services/database/repositories/journal_repository.dart';
+
 import '../helpers/test_database.dart';
 
 void main() {
@@ -97,7 +100,7 @@ void main() {
       expect(find.textContaining('than before'), findsNothing);
       await openArea(tester, 'Mood');
       await tester.scrollUntilVisible(find.text(grid), 300, scrollable: scrollable);
-      await openArea(tester, 'Exercise');
+      await openArea(tester, 'Move');
       await tester.scrollUntilVisible(find.text(table), 300, scrollable: scrollable);
       await openArea(tester, 'Overview');
     }
@@ -182,6 +185,38 @@ void main() {
     expect(find.text('\$120'), findsNothing);
   });
 
+  testWidgets('Food has calories and health, Money only spending', (tester) async {
+    stillGarden(tester);
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(theme: AppTheme.lightTheme, home: const MetricsScreen())));
+    await tester.pumpAndSettle();
+    await openArea(tester, 'Food');
+    expect(find.widgetWithText(ChoiceChip, 'Calories'), findsWidgets);
+    expect(find.widgetWithText(ChoiceChip, 'Spending'), findsNothing);
+    await openArea(tester, 'Money');
+    expect(find.widgetWithText(ChoiceChip, 'Calories'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, 'Health'), findsNothing);
+  });
+
+  testWidgets('every moment of the period is a tap away, each opening its day', (tester) async {
+    stillGarden(tester);
+    final db = await openTestDatabase();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    for (final t in ['Bus was late', 'Rain all day']) {
+      await JournalRepository(db).save(JournalEntry(date: today, text: t, createdAt: now));
+    }
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(theme: AppTheme.lightTheme, home: const MetricsScreen())));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('See all 2'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('See all 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('“Bus was late”'), findsOneWidget);
+    await tester.tap(find.text('“Rain all day”'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(TodayScreen), findsOneWidget);
+  });
+
   testWidgets('Metrics shows weight with its change; it is logged on Today', (tester) async {
     stillGarden(tester);
     SharedPreferences.setMockInitialValues({});
@@ -194,7 +229,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('All'));
     await tester.pumpAndSettle();
-    await openArea(tester, 'Exercise');
+    await openArea(tester, 'Move');
     await tester.scrollUntilVisible(find.textContaining('60.8 kg on'), 300, scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('+0.8 kg since'), findsOneWidget);
     expect(find.text('Log weight'), findsNothing);
