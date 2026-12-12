@@ -32,6 +32,9 @@ void main() {
   });
 
   testWidgets('with AI set up, Estimate with AI fills one serving\'s calories from just the name', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     String? sentName;
     final ai = AiClient(
       const AiSettings(enabled: true, provider: AiProvider.ollama, baseUrl: 'http://pc.ts.net:11434/v1', model: 'llama3.2'),
