@@ -80,7 +80,7 @@ enum YearMetric {
 /// sleep by group (a week by day, a month by week, a year by month, all
 /// time by year), and a row per group.
 /// The parts of the overview, shown in different areas of Insights.
-enum OverviewPart { days, mood, sleep, bodyTable, foodTable }
+enum OverviewPart { days, mood, sleep, bodyTable, foodTable, moneyTable }
 
 class PeriodOverviewSection extends ConsumerStatefulWidget {
   const PeriodOverviewSection({
@@ -168,7 +168,7 @@ class _PeriodOverviewSectionState extends ConsumerState<PeriodOverviewSection> {
                     child: _SleepByGroup(overview: o, colors: colors),
                   ),
                 ],
-                for (final part in [OverviewPart.bodyTable, OverviewPart.foodTable])
+                for (final part in [OverviewPart.bodyTable, OverviewPart.foodTable, OverviewPart.moneyTable])
                   if (widget.parts.contains(part)) ...[
                     if (widget.parts.contains(OverviewPart.days)) const SizedBox(height: 14),
                     GardenSection(
@@ -176,7 +176,7 @@ class _PeriodOverviewSectionState extends ConsumerState<PeriodOverviewSection> {
                       colors: colors,
                       child: _Table(
                         overview: o,
-                        food: part == OverviewPart.foodTable,
+                        part: part,
                         sleepRange: sleepRange,
                         kcalRange: kcalRange,
                         profileSet: !profile.isEmpty,
@@ -591,12 +591,15 @@ class _SleepByGroup extends StatelessWidget {
 }
 
 class _Table extends StatelessWidget {
-  const _Table({required this.overview, required this.food, required this.sleepRange, required this.kcalRange, required this.profileSet, required this.colors});
+  const _Table({required this.overview, required this.part, required this.sleepRange, required this.kcalRange, required this.profileSet, required this.colors});
 
   final PeriodOverview overview;
 
-  /// Calories, health and spending; otherwise sleep, steps and effort.
-  final bool food;
+  /// Which table: sleep, steps and effort; calories and health; or
+  /// spending.
+  final OverviewPart part;
+
+  bool get food => part == OverviewPart.foodTable;
   final ValueRange sleepRange;
   final ValueRange? kcalRange;
   final bool profileSet;
@@ -671,26 +674,25 @@ class _Table extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!food)
-          ...table(
+        ...switch (part) {
+          OverviewPart.foodTable => table(['Kcal', 'Health'], (r) => [cell(k(r.kcal), side: _side(r.kcal, kcalRange)), cell(level(r.diet))]),
+          OverviewPart.moneyTable => table(
+            ['Food', 'Events'],
+            (r) => [cell(r.food == 0 ? '–' : money(r.food)), cell(r.events == 0 ? '–' : money(r.events))],
+          ),
+          _ => table(
             ['Sleep', 'Steps', 'Effort'],
             (r) => [
               cell(r.sleep == null ? '–' : '${r.sleep!.toStringAsFixed(1)}h', bold: r.sleep != null && r.sleep == bestSleep, side: _side(r.sleep, sleepRange)),
               cell(k(r.steps), bold: r.steps != null && r.steps == bestSteps),
               cell(level(r.effort)),
             ],
-          )
-        else
-          ...table(
-            ['Kcal', 'Health', 'Food', 'Events'],
-            (r) => [
-              cell(k(r.kcal), side: _side(r.kcal, kcalRange)),
-              cell(level(r.diet)),
-              cell(r.food == 0 ? '–' : money(r.food)),
-              cell(r.events == 0 ? '–' : money(r.events)),
-            ],
           ),
+        },
         const SizedBox(height: 6),
+        if (part == OverviewPart.moneyTable)
+          Text('Food: meals with a price. Events: events and gifts; cabs are counted apart.', style: uiText(12, FontWeight.w700, colors.muted))
+        else
         Text.rich(
           TextSpan(
             children: [

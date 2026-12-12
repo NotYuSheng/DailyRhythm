@@ -25,6 +25,7 @@ const releaseNotes = [
       'Log your weight on Today. A Time appearance: light by day, dark by night.',
       'Tidy up: look over any dates for snacks, sides, brands, quantities in names and slips, with an offer each month.',
       'A meal logged as just the restaurant ("Din Tai Fung") can say so: it counts as a typical meal there and isn’t scored for health. Tidy up finds them.',
+      'Insights: Food and Money are separate (calories and health in one, spending, events and cabs in the other), Exercise is now Move, Moments has See all, and Insights shows what you just logged.',
       'Something learnt has a kind: technical, people, know-how, life, creative or language to start with. Add your own, rename, reorder or delete them from Edit.',
       'Tap a mood, energy, stress or focus again to clear it.',
       'Tidy up, redone: each kind of fix in its own panel, every row showing what it is now and what it would become; Review one by one is the main way through, and Apply sits along the bottom.',

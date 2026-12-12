@@ -5,7 +5,6 @@ import '../../features/journal/presentation/journal_screen.dart';
 import '../../features/today/presentation/today_screen.dart';
 import '../../features/health/data/health_sync_service.dart';
 import '../../features/health/presentation/health_settings_card.dart';
-import '../../features/metrics/data/providers/metrics_providers.dart';
 import '../../shared/services/database/database_provider.dart';
 import '../../features/metrics/presentation/screens/metrics_screen.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
@@ -60,11 +59,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       bottomNavigationBar: AppNavBar(
         tabs: _tabs,
         index: _currentIndex,
-        onAdd: () => showLogSheet(context, ref),
+        onAdd: () async {
+          await showLogSheet(context, ref);
+          // Logged from Insights: show it there at once.
+          if (mounted && _currentIndex == 2) invalidateInsights(ref);
+        },
         onTab: (index) {
           // Insights stays alive in the stack; refresh it for anything
           // logged since.
-          if (index == 2 && _currentIndex != 2) invalidateMetrics(ref);
+          if (index == 2 && _currentIndex != 2) invalidateInsights(ref);
           setState(() => _currentIndex = index);
         },
       ),
