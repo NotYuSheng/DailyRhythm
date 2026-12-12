@@ -1,3 +1,5 @@
+import '../../meals/domain/drinks.dart';
+
 /// A suggested change to past entries, to review and apply: a meal that
 /// was a snack, a name that was two foods, a side logged on its own, a
 /// quantity written in the name, a food's brand.
@@ -59,7 +61,7 @@ class TidyFix {
   /// What it changes, in a line.
   String get label => switch (type) {
     kindType => '$name → a $kind',
-    splitType => '$name → ${parts.first} + ${parts.skip(1).join(' + ')}',
+    splitType => '$name → ${parts.first} + ${[for (final p in parts.skip(1)) Drinks.isDrink(p) ? '$p (drink)' : p].join(' + ')}',
     sideType => '$name → a side of $mainName',
     quantityType => '$name → $count × ${parts.first}',
     _ => '$name → $brand',

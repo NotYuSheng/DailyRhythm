@@ -33,6 +33,40 @@ class TidyService {
   /// Names that may be two foods: "X with Y", "X w Y", "X + Y", "X, Y".
   static final _combined = RegExp(r'\s(?:w/?|with|\+|&)\s|,\s*\S', caseSensitive: false);
 
+  /// Where a name joins foods: "with", "w/", "+", "&", "and", a comma.
+  static final _joins = RegExp(r'\s+(?:with|w/?|\+|&|and)\s+|\s*,\s*', caseSensitive: false);
+
+  /// A drink in a meal's name, "Fillet o fish with Milo": the food, then
+  /// each drink. Null when the name isn't a food with a drink, so "Teh
+  /// Peng" alone and "Fish and chips" aren't.
+  static List<String>? drinkIn(String name) {
+    final pieces = name.split(_joins).map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
+    if (pieces.length < 2) return null;
+    final drinks = [for (final p in pieces) if (Drinks.isDrink(p)) p];
+    if (drinks.isEmpty || drinks.length == pieces.length) return null;
+    // The food keeps its own joins: "Fish and chips with coke" is
+    // "Fish and chips" and "coke".
+    final joins = _joins.allMatches(name).toList();
+    final kept = StringBuffer();
+    var start = 0;
+    String? pendingJoin;
+    for (var k = 0; k <= joins.length; k++) {
+      final end = k < joins.length ? joins[k].start : name.length;
+      final piece = name.substring(start, end).trim();
+      if (piece.isNotEmpty && !drinks.contains(piece)) {
+        if (kept.isNotEmpty) kept.write(pendingJoin ?? ' ');
+        kept.write(piece);
+      }
+      if (k < joins.length) {
+        pendingJoin = joins[k].group(0);
+        start = joins[k].end;
+      }
+    }
+    final food = kept.toString().trim();
+    if (food.isEmpty) return null;
+    return [tidyName(food), for (final d in drinks) tidyName(d)];
+  }
+
   /// A count written in the name: "2x Kopi", "2 x Kopi", "Kopi x2",
   /// "Kopi (2)". Not "4 pc nuggets", which is the food.
   static final _counted = [
@@ -96,8 +130,12 @@ class TidyService {
           final main = _mainFor(m, day);
           if (main != null) fixes.add(TidyFix.side(mealId: m.id!, name: m.name, date: m.date, mainId: main.id!, mainName: main.name));
         }
-        // A drink by its name, logged as a meal or snack.
-        if (!m.isDrink && Drinks.isDrink(m.name) && !hasSides.contains(m.id)) {
+        final withDrink = m.isSide || hasSides.contains(m.id) ? null : drinkIn(m.name);
+        if (withDrink != null) {
+          // A meal with its drink in one name: the drink becomes its side.
+          fixes.add(TidyFix.split(mealId: m.id!, name: m.name, date: m.date, parts: withDrink));
+        } else if (!m.isDrink && Drinks.isDrink(m.name) && !_joins.hasMatch(m.name) && !hasSides.contains(m.id)) {
+          // A drink by its name, logged as a meal or snack.
           fixes.add(TidyFix.kind(mealId: m.id!, name: m.name, date: m.date, kind: MealKind.drink));
         }
         final counted = m.quantity == 1 ? countIn(m.name) : null;
@@ -106,7 +144,7 @@ class TidyService {
         } else if (m.quantity == 1 && _maybeCount.hasMatch(m.name)) {
           flags.add(TidyFlag(mealId: m.id!, name: m.name, date: m.date, reason: 'A number in the name; how many?'));
         }
-        if (_combined.hasMatch(m.name) && !hasSides.contains(m.id)) {
+        if (withDrink == null && _combined.hasMatch(m.name) && !hasSides.contains(m.id)) {
           flags.add(TidyFlag(mealId: m.id!, name: m.name, date: m.date, reason: 'May be two foods; the AI can split it'));
         }
         // Same food twice within a couple of minutes.
@@ -180,7 +218,8 @@ class TidyService {
       if (parts.length > 1 && !hasSides.contains(m.id)) {
         fixes.add(TidyFix.split(mealId: m.id!, name: m.name, date: m.date, parts: parts));
       }
-      if (a['kind'] case final kind? when (kind == MealKind.snack || kind == MealKind.drink) && m.kind != kind) {
+      // A name with a food and a drink is split, not made a drink.
+      if (a['kind'] case final kind? when (kind == MealKind.snack || (kind == MealKind.drink && drinkIn(m.name) == null)) && m.kind != kind) {
         fixes.add(TidyFix.kind(mealId: m.id!, name: m.name, date: m.date, kind: kind as String));
       }
       final brand = a['brand'];
@@ -258,7 +297,9 @@ class TidyService {
                   foodItemId: food,
                   currency: meal.currency,
                   timeKnown: meal.timeKnown,
-                  kind: meal.kind,
+                  // A drink stays a drink, whatever its meal is.
+                  kind: Drinks.isDrink(part) ? MealKind.drink : meal.kind,
+                  alcohol: Drinks.isAlcohol(part),
                   sideOf: meal.id,
                 ).toMap())
                   ..remove('id'),
@@ -280,7 +321,14 @@ class TidyService {
           final m = MealEntry.fromMap(main.single);
           await db.update(
             'meal_entries',
-            {'side_of': m.id, 'time': m.time.toIso8601String(), 'kind': m.kind, 'time_known': m.timeKnown ? 1 : 0},
+            {
+              'side_of': m.id,
+              'time': m.time.toIso8601String(),
+              // A drink stays a drink; other sides are what their meal is.
+              'kind': meal.isDrink || Drinks.isDrink(meal.name) ? MealKind.drink : m.kind,
+              if (!meal.isDrink && Drinks.isDrink(meal.name)) 'alcohol': Drinks.isAlcohol(meal.name) ? 1 : 0,
+              'time_known': m.timeKnown ? 1 : 0,
+            },
             where: 'id = ?',
             whereArgs: [meal.id],
           );
