@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/palette.dart';
+import '../../../shared/widgets/ui/ui.dart';
 
 /// Colours and type for the garden screens: warm pastels on a soft green
 /// ground, rounded Nunito. A dark set keeps the same feel at night.
@@ -147,14 +148,13 @@ class GardenSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return UiPanel(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-      decoration: BoxDecoration(color: colors.card, borderRadius: BorderRadius.circular(26)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(header: true, child: Text(title, style: nunito(18, FontWeight.w900, colors.ink))),
-          if (subtitle != null) Text(subtitle!, style: nunito(13, FontWeight.w600, colors.muted)),
+          Semantics(header: true, child: Text(title, style: uiText(16, FontWeight.w700, colors.ink))),
+          if (subtitle != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(subtitle!, style: uiText(13, FontWeight.w400, colors.muted))),
           const SizedBox(height: 12),
           child,
         ],

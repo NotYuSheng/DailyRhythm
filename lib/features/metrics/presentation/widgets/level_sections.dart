@@ -11,6 +11,7 @@ import '../../data/models/metric_data.dart';
 import '../../data/services/day_ratings_service.dart' show Rating;
 import '../../data/services/level_report.dart';
 import 'period_overview_section.dart' show YearMetric;
+import '../../../../shared/widgets/ui/ui.dart';
 
 /// How hard the period's exercise days were, by the effort level Today
 /// gives each one.
@@ -292,8 +293,8 @@ class LevelCard extends StatelessWidget {
             // Keep the last one on screen while the next loads.
             skipLoadingOnReload: true,
             loading: () => const SizedBox(height: 120, child: Center(child: CircularProgressIndicator())),
-            error: (_, _) => Text('$title isn’t available right now.', style: nunito(14, FontWeight.w600, colors.muted)),
-            data: (r) => r.counted == 0 ? Text(empty, style: nunito(14, FontWeight.w600, colors.muted)) : _body(r, colors),
+            error: (_, _) => Text('$title isn’t available right now.', style: uiText(14, FontWeight.w600, colors.muted)),
+            data: (r) => r.counted == 0 ? Text(empty, style: uiText(14, FontWeight.w600, colors.muted)) : _body(r, colors),
           ),
         ],
       ),
@@ -343,7 +344,7 @@ class LevelCard extends StatelessWidget {
                       children: [
                         Container(width: 10, height: 10, decoration: BoxDecoration(color: shades[i], borderRadius: BorderRadius.circular(3))),
                         const SizedBox(width: 4),
-                        Text('${levels[i]} ${r.byLevel[i]}', style: nunito(12, FontWeight.w700, colors.muted)),
+                        Text('${levels[i]} ${r.byLevel[i]}', style: uiText(12, FontWeight.w700, colors.muted)),
                       ],
                     ),
                 ],
@@ -352,7 +353,7 @@ class LevelCard extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        Text(busiest == null ? 'By weekday' : 'Most $weekdayNoun days on ${dayName(busiest)}s', style: nunito(14, FontWeight.w800, colors.ink)),
+        Text(busiest == null ? 'By weekday' : 'Most $weekdayNoun days on ${dayName(busiest)}s', style: uiText(14, FontWeight.w600, colors.ink)),
         const SizedBox(height: 8),
         // Each weekday's days, stacked lowest level at the bottom.
         Semantics(
@@ -375,7 +376,7 @@ class LevelCard extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           if (r.byWeekday[d].fold(0, (a, b) => a + b) case final total when total > 0) ...[
-                            Text('$total', style: nunito(11, FontWeight.w800, colors.muted)),
+                            Text('$total', style: uiText(11, FontWeight.w600, colors.muted)),
                             const SizedBox(height: 2),
                             ClipRRect(
                               borderRadius: BorderRadius.circular(6),
@@ -393,7 +394,7 @@ class LevelCard extends StatelessWidget {
                           ] else
                             Container(height: 3, color: colors.ground),
                           const SizedBox(height: 4),
-                          Text(DateFormat('EEEEE').format(DateTime(2024, 1, d + 1)), style: nunito(12, FontWeight.w800, colors.muted)),
+                          Text(DateFormat('EEEEE').format(DateTime(2024, 1, d + 1)), style: uiText(12, FontWeight.w600, colors.muted)),
                         ],
                       ),
                     ),
@@ -404,11 +405,11 @@ class LevelCard extends StatelessWidget {
         ),
         if (changeText != null) ...[
           const SizedBox(height: 12),
-          Text(changeText, style: nunito(13, FontWeight.w600, colors.muted)),
+          Text(changeText, style: uiText(13, FontWeight.w600, colors.muted)),
         ],
         if (note != null) ...[
           const SizedBox(height: 6),
-          Text(note!, style: nunito(12, FontWeight.w600, colors.muted)),
+          Text(note!, style: uiText(12, FontWeight.w600, colors.muted)),
         ],
       ],
     );
@@ -433,9 +434,9 @@ class _Stat extends StatelessWidget {
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Text(value, maxLines: 1, style: nunito(20, FontWeight.w900, colors.ink)),
+              child: Text(value, maxLines: 1, style: uiText(20, FontWeight.w700, colors.ink)),
             ),
-            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: nunito(12, FontWeight.w700, colors.muted)),
+            Text(label, maxLines: 2, style: uiText(12, FontWeight.w500, colors.muted)),
           ],
         ),
       ),
@@ -476,7 +477,7 @@ class _DailySpend extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(weekly ? 'Each week' : 'Each day', style: nunito(14, FontWeight.w800, colors.ink)),
+        Text(weekly ? 'Each week' : 'Each day', style: uiText(14, FontWeight.w600, colors.ink)),
         const SizedBox(height: 8),
         Semantics(
           label: [for (final (d, v) in bars) if (v != null) '${label.format(d)}: ${money(v)}'].join(', '),
@@ -508,7 +509,7 @@ class _DailySpend extends ConsumerWidget {
         ),
         if (top != null) ...[
           const SizedBox(height: 6),
-          Text('Most on ${label.format(top.$1)}: ${money(top.$2!)}', style: nunito(12, FontWeight.w700, colors.muted)),
+          Text('Most on ${label.format(top.$1)}: ${money(top.$2!)}', style: uiText(12, FontWeight.w700, colors.muted)),
         ],
       ],
     );

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../garden/presentation/garden_style.dart';
 import '../../../today/presentation/today_screen.dart';
 import '../../data/services/fun_facts_service.dart';
+import '../../../../shared/widgets/ui/ui.dart';
 
 /// How a fact's list is ordered.
 enum FactSort {
@@ -72,7 +73,7 @@ class _FactDetailScreenState extends State<FactDetailScreen> {
           if (widget.detail.note case final note?)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: Text(note, style: nunito(14, FontWeight.w600, colors.muted)),
+              child: Text(note, style: uiText(14, FontWeight.w600, colors.muted)),
             ),
           if (_rows.length > 1 && _sorts.length > 1)
             Wrap(
@@ -88,12 +89,12 @@ class _FactDetailScreenState extends State<FactDetailScreen> {
               ],
             ),
           const SizedBox(height: 10),
-          Text('${_rows.length} ${_rows.length == 1 ? 'item' : 'items'}', style: nunito(13, FontWeight.w700, colors.muted)),
+          Text('${_rows.length} ${_rows.length == 1 ? 'item' : 'items'}', style: uiText(13, FontWeight.w700, colors.muted)),
           for (final MapEntry(key: group, value: rows) in groups.entries) ...[
             if (group != null)
               Padding(
                 padding: const EdgeInsets.only(top: 16, bottom: 4),
-                child: Semantics(header: true, child: Text(group, style: nunito(16, FontWeight.w900, colors.ink))),
+                child: Semantics(header: true, child: Text(group, style: uiText(16, FontWeight.w700, colors.ink))),
               ),
             Card(
               margin: const EdgeInsets.only(top: 6),
@@ -132,9 +133,9 @@ class _Row extends StatelessWidget {
     final sub = [?row.sub, if (date != null && !row.label.contains(DateFormat('y').format(date))) _date.format(date)].join(' · ');
     return ListTile(
       minTileHeight: 52,
-      title: Text(row.label, style: nunito(15, FontWeight.w800, colors.ink)),
-      subtitle: sub.isEmpty ? null : Text(sub, style: nunito(13, FontWeight.w600, colors.muted)),
-      trailing: row.valueText == null ? null : Text(row.valueText!, style: nunito(15, FontWeight.w800, colors.leaf)),
+      title: Text(row.label, style: uiText(15, FontWeight.w600, colors.ink)),
+      subtitle: sub.isEmpty ? null : Text(sub, style: uiText(13, FontWeight.w600, colors.muted)),
+      trailing: row.valueText == null ? null : Text(row.valueText!, style: uiText(15, FontWeight.w600, colors.leaf)),
       onTap: date == null
           ? null
           : () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => TodayScreen(day: date))),

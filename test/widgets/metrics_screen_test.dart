@@ -10,6 +10,9 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:daily_rhythm/shared/models/spending_entry.dart';
+import 'package:daily_rhythm/shared/services/database/repositories/spending_repository.dart';
+
 import '../helpers/test_database.dart';
 
 void main() {
@@ -52,14 +55,16 @@ void main() {
     await tester.tap(find.text('Year'));
     await tester.pumpAndSettle();
 
+    await openArea(tester, 'Sleep');
     expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.chevron_right)).onPressed, isNull, reason: 'nothing after today');
     expect(find.text('Every day of the year'), findsNothing, reason: 'nothing logged this year');
     await tester.tap(find.byTooltip('Previous year'));
     await tester.pumpAndSettle();
     expect(find.text('$lastYear'), findsOneWidget);
-    // A year's own view: every day, mood and sleep by month, a row per month.
+    // A year's own view: every day, and a row per month.
     expect(find.text('Every day of the year'), findsOneWidget);
     final scrollable = find.byType(Scrollable).first;
+    await openArea(tester, 'Money');
     await tester.scrollUntilVisible(find.text('Month by month'), 300, scrollable: scrollable);
     await tester.scrollUntilVisible(find.byTooltip('Next year'), -300, scrollable: scrollable);
     expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.chevron_left)).onPressed, isNull, reason: 'nothing before the first entry');
@@ -78,21 +83,23 @@ void main() {
     await tester.pumpAndSettle();
 
     final scrollable = find.byType(Scrollable).first;
-    for (final (period, grid, mood, table) in [
-      ('Week', 'Every day of the week', 'Mood by day', 'Day by day'),
-      ('Month', 'Every day of the month', 'Mood by week', 'Week by week'),
-      ('Year', 'Every day of the year', 'Mood by month', 'Month by month'),
-      ('All', 'Every week since you started', 'Mood by year', 'Year by year'),
+    for (final (period, grid, table) in [
+      ('Week', 'Every day of the week', 'Day by day'),
+      ('Month', 'Every day of the month', 'Week by week'),
+      ('Year', 'Every day of the year', 'Month by month'),
+      ('All', 'Every week since you started', 'Year by year'),
     ]) {
       await tester.scrollUntilVisible(find.text(period), -300, scrollable: scrollable);
       await tester.tap(find.text(period));
       await tester.pumpAndSettle();
-      // The summary sits above the overview; All time has nothing before it.
-      expect(find.text(period == 'All' ? 'At a glance' : 'Compared with before'), findsOneWidget);
-      expect(find.text('Avg Sleep'), findsNothing, reason: 'the stat cards repeated the summary');
+      // The glance sits above the areas; All time has nothing before it.
+      expect(find.text('Good'), findsOneWidget);
+      expect(find.textContaining('than before'), findsNothing);
+      await openArea(tester, 'Mood');
       await tester.scrollUntilVisible(find.text(grid), 300, scrollable: scrollable);
-      await tester.scrollUntilVisible(find.text(mood), 300, scrollable: scrollable);
+      await openArea(tester, 'Exercise');
       await tester.scrollUntilVisible(find.text(table), 300, scrollable: scrollable);
+      await openArea(tester, 'Overview');
     }
   });
 
@@ -106,10 +113,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Week'));
     await tester.pumpAndSettle();
-    final scrollable = find.byType(Scrollable).first;
-    await tester.scrollUntilVisible(find.widgetWithText(ChoiceChip, 'Mood').first, 300, scrollable: scrollable);
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Mood').first);
-    await tester.pumpAndSettle();
+    await openArea(tester, 'Mood');
 
     final label = DateFormat('EEE d MMM y').format(today);
     final square = find.byWidgetPredicate((w) => w is Tooltip && (w.message ?? '').startsWith(label));
@@ -142,11 +146,40 @@ void main() {
     ));
     await tester.pumpWidget(ProviderScope(child: MaterialApp(theme: AppTheme.lightTheme, home: const MetricsScreen())));
     await tester.pumpAndSettle();
+    // The glance's exercise tile opens the area.
+    expect(find.text('1 day'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel(RegExp('^Exercise: 1 day')));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Your last 7 days'), 300, scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     expect(find.text('60 of 150'), findsOneWidget);
     expect(find.text('0 of 2'), findsOneWidget);
     expect(find.text('90 more active minutes would reach your 150 a week.'), findsOneWidget);
+  });
+
+  testWidgets('Money shows food, events and cabs with why; cabs are not events', (tester) async {
+    stillGarden(tester);
+    final db = await openTestDatabase();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final repo = SpendingRepository(db);
+    await repo.save(SpendingEntry(date: today, label: 'Grab', amount: 12, currency: 'SGD', category: SpendingEntry.cab, reasons: const ['late', 'rain']));
+    await repo.save(SpendingEntry(date: today, label: 'Grab', amount: 8, currency: 'SGD', category: SpendingEntry.cab, reasons: const ['late']));
+    await repo.save(SpendingEntry(date: today, label: 'Wedding gift', amount: 100, currency: 'SGD', category: SpendingEntry.gift));
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(theme: AppTheme.lightTheme, home: const MetricsScreen())));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Week'));
+    await tester.pumpAndSettle();
+    await openArea(tester, 'Money');
+    final scrollable = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.text('Why a cab'), 300, scrollable: scrollable);
+    expect(find.text('\$120 in all'), findsOneWidget);
+    expect(find.text('2 rides, about \$10 each'), findsOneWidget);
+    expect(find.text('Running late 2'), findsOneWidget);
+    expect(find.text('Raining 1'), findsOneWidget);
+    // The day-by-day table's events leave the cabs out.
+    expect(find.text('\$100'), findsWidgets);
+    expect(find.text('\$120'), findsNothing);
   });
 
   testWidgets('Metrics shows weight with its change; it is logged on Today', (tester) async {
@@ -161,10 +194,19 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('All'));
     await tester.pumpAndSettle();
+    await openArea(tester, 'Exercise');
     await tester.scrollUntilVisible(find.textContaining('60.8 kg on'), 300, scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('+0.8 kg since'), findsOneWidget);
     expect(find.text('Log weight'), findsNothing);
   });
+}
+
+/// Opens an area of Insights by its chip, scrolling back up to it.
+Future<void> openArea(WidgetTester tester, String name) async {
+  final chip = find.widgetWithText(ChoiceChip, name).first;
+  await tester.scrollUntilVisible(chip, -300, scrollable: find.byType(Scrollable).first);
+  await tester.tap(chip);
+  await tester.pumpAndSettle();
 }
 
 /// The garden scene moves forever; tests see it still, as with reduced

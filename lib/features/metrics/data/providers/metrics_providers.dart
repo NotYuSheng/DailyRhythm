@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../services/glance_service.dart';
+
 import '../../../exercise/data/providers/effort_scale_provider.dart';
 import '../../../exercise/data/providers/weekly_guide_provider.dart';
 
@@ -42,6 +44,11 @@ final funFactsProvider = FutureProvider.autoDispose.family<List<FunFact>, DateRa
 });
 
 /// The first day anything was logged, where stepping back stops.
+/// The period at a glance, against the one before.
+final glanceProvider = FutureProvider.autoDispose.family<Glance, DateRange>((ref, range) {
+  return GlanceService(ref.watch(databaseProvider)).glanceFor(range);
+});
+
 final firstLoggedDayProvider = FutureProvider.autoDispose<DateTime?>((ref) {
   return ref.watch(databaseProvider).firstLoggedDay();
 });
@@ -74,6 +81,7 @@ void invalidateMetrics(WidgetRef ref) {
     dailyFoodSpendProvider,
     ratingReportProvider,
     firstLoggedDayProvider,
+    glanceProvider,
     periodOverviewProvider,
     weightsProvider,
     weeklyGuideProvider,
