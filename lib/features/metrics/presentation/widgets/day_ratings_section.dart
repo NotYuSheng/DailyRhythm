@@ -28,33 +28,6 @@ class DayRatingsSection extends ConsumerWidget {
         children: [
           // Mood, energy, stress and focus, in the same card as food and exercise.
           HowDaysWentSection(range: range),
-          if (r.comparisons.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            GardenSection(
-              title: 'Days with and without',
-              subtitle: 'What was rated, not what caused it',
-              colors: colors,
-              child: Column(
-                children: [
-                  for (final c in r.comparisons)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Icon(c.difference > 0 ? Icons.north_east : Icons.south_east, size: 18, color: colors.leaf),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(child: Text(c.text, style: uiText(14, FontWeight.w600, colors.ink))),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
           if (r.watch.isNotEmpty) ...[
             const SizedBox(height: 16),
             GardenSection(

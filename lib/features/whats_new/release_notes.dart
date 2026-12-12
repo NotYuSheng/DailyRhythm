@@ -25,6 +25,8 @@ const releaseNotes = [
       'Log your weight on Today. A Time appearance: light by day, dark by night.',
       'Tidy up: look over any dates for snacks, sides, brands, quantities in names and slips, with an offer each month.',
       'A meal logged as just the restaurant ("Din Tai Fung") can say so: it counts as a typical meal there and isn’t scored for health. Tidy up finds them.',
+      'Sleep insights: your usual bedtime and wake window, how much later weekends run, the last 7 nights against your range, what goes with longer or shorter nights (alcohol, a late meal, caffeine from 2pm, evening exercise, a stressful day) and how the day after went.',
+      'Mood: What goes with better days compares mood, energy, stress and focus with sleep, exercise, steps, food, alcohol, activities and each other.',
       'Insights: open a top activity, a food, an exercise or a plant kind to see its days, and tap one to go there. Exercise and spending compare as a rate (days a week, a day) with all of last month, so months of different lengths compare fairly.',
       'Insights: Food and Money are separate (calories and health in one, spending, events and cabs in the other), Exercise is now Move, Moments has See all, and Insights shows what you just logged.',
       'Something learnt has a kind: technical, people, know-how, life, creative or language to start with. Add your own, rename, reorder or delete them from Edit.',

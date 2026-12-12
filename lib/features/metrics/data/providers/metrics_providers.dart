@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../services/insights_service.dart';
 
 import '../services/glance_service.dart';
 
@@ -14,6 +15,7 @@ import '../services/period_overview_repository.dart';
 import '../models/period_overview.dart';
 import '../models/metric_data.dart';
 import '../../../profile/data/profile_providers.dart';
+import '../../../profile/domain/profile.dart';
 
 /// Metrics service provider
 final metricsServiceProvider = Provider<MetricsService>((ref) {
@@ -49,6 +51,19 @@ final glanceProvider = FutureProvider.autoDispose.family<Glance, DateRange>((ref
   return GlanceService(ref.watch(databaseProvider)).glanceFor(range);
 });
 
+/// Sleep's pattern and what goes with longer nights and the day after.
+final sleepInsightsProvider = FutureProvider.autoDispose.family<SleepInsights, DateRange>((ref, range) async {
+  final profile = await ref.watch(profileProvider.future);
+  return InsightsService(ref.watch(databaseProvider)).sleep(range, sleepRange: PersonalRanges.sleepFor(profile.ageIn(DateTime.now())));
+});
+
+/// What goes with better days: mood, energy, stress and focus against
+/// everything else.
+final dayInsightsProvider = FutureProvider.autoDispose.family<DayInsights, DateRange>((ref, range) async {
+  final profile = await ref.watch(profileProvider.future);
+  return InsightsService(ref.watch(databaseProvider)).day(range, sleepRange: PersonalRanges.sleepFor(profile.ageIn(DateTime.now())));
+});
+
 final firstLoggedDayProvider = FutureProvider.autoDispose<DateTime?>((ref) {
   return ref.watch(databaseProvider).firstLoggedDay();
 });
@@ -82,6 +97,8 @@ void invalidateMetrics(WidgetRef ref) {
     ratingReportProvider,
     firstLoggedDayProvider,
     glanceProvider,
+    sleepInsightsProvider,
+    dayInsightsProvider,
     periodOverviewProvider,
     weightsProvider,
     weeklyGuideProvider,
