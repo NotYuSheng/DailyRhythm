@@ -306,6 +306,7 @@ class DayLogCard extends ConsumerWidget {
               _Item(
                 text: l.what,
                 detail: [
+                  ?l.kind,
                   LearningHow.labels[l.how]!,
                   ?l.topic,
                   if (Effort.word(l.rpe) case final felt?) felt.toLowerCase(),

@@ -30,6 +30,7 @@ class LearningEntry {
     this.how = LearningHow.work,
     this.minutes,
     this.rpe,
+    this.kind,
   });
 
   final int? id;
@@ -51,6 +52,10 @@ class LearningEntry {
   /// How hard it was, on the same 1–10 scale as exercise.
   final int? rpe;
 
+  /// The kind of learning ("Technical", "People"), one of the user's
+  /// learning kinds by name; null when not said.
+  final String? kind;
+
   Map<String, dynamic> toMap() => {
     'id': id,
     'date': date.toIso8601String(),
@@ -62,6 +67,7 @@ class LearningEntry {
     'how': how,
     'minutes': minutes,
     'rpe': rpe,
+    'kind': kind,
   };
 
   factory LearningEntry.fromMap(Map<String, dynamic> map) => LearningEntry(
@@ -75,5 +81,6 @@ class LearningEntry {
     how: LearningHow.all.contains(map['how']) ? map['how'] as String : LearningHow.work,
     minutes: map['minutes'] as int?,
     rpe: map['rpe'] as int?,
+    kind: map['kind'] as String?,
   );
 }

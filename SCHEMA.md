@@ -145,6 +145,10 @@ Additive (`shared/services/database/schema_v28.dart`): cab rides are `spending_e
 
 Additive (`shared/services/database/schema_v29.dart`): `exercise_entries.time_known` (INTEGER, default 1). 0 means no time of day was given; `timestamp` then only records when it was logged, for ordering. Exported as `Time Known` (last column of `exercise_entries.csv`).
 
+## v30
+
+Additive (`shared/services/database/schema_v30.dart`): `learning_kinds`, the kinds of learning to pick from: `name` (TEXT, unique ignoring case) and `position` (the user's order). A new table starts with Technical, People, Know-how, Life, Creative and Language; the user adds, renames, reorders and deletes them. `learning_entries.kind` (TEXT) holds a kind by name: renaming a kind renames it on its entries, deleting one clears it. Exported as `Kind` (last column of `learning_entries.csv`); an import adds kinds it hasn't seen to the end of the list.
+
 ## Export and import
 
 Every table is exported as a CSV in the export zip. New columns go at the end of a

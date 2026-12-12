@@ -13,3 +13,8 @@ final learningProvider = FutureProvider.family<List<LearningEntry>, DateTime>((r
 final learningTopicsProvider = FutureProvider<List<String>>((ref) {
   return LearningRepository(ref.watch(databaseProvider)).topics();
 });
+
+/// The kinds of learning, in the user's order.
+final learningKindsProvider = FutureProvider<List<String>>((ref) {
+  return LearningKindRepository(ref.watch(databaseProvider)).all();
+});
