@@ -165,6 +165,67 @@ void main() {
       expect((toast.kind, toast.sideOf), (MealKind.snack, null));
     });
 
+    testWidgets('a side came with its meal unless it cost extra, and is from where the meal was', (tester) async {
+      tester.view.physicalSize = const Size(800, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final chop = await db.createMealEntry(
+        MealEntry(date: pastDay, time: DateTime(2026, 10, 20, 19), name: 'Chicken Chop', price: 9.5, foodSource: FoodSource.foodCourt),
+      );
+      await tester.pumpWidget(_app(AddMealScreen(sideOf: (await db.getMealEntry(chop))!)));
+      await tester.pumpAndSettle();
+      expect(find.text('From'), findsNothing, reason: 'a side is from where its meal was');
+      expect(find.text('Its cost is in the meal’s price'), findsOneWidget);
+      await tester.enterText(_field('Meal Name'), 'Coleslaw');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_app(AddMealScreen(sideOf: (await db.getMealEntry(chop))!)));
+      await tester.pumpAndSettle();
+      await tester.enterText(_field('Meal Name'), 'Extra Egg');
+      await tester.tap(find.text('Paid extra'));
+      await tester.pump();
+      await tester.enterText(_field('Extra cost'), '1');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      final sides = {for (final m in await db.getMealEntriesByDate(pastDay)) if (m.sideOf == chop) m.name: (m.price, m.foodSource)};
+      expect(sides, {'Coleslaw': (null, FoodSource.foodCourt), 'Extra Egg': (1.0, FoodSource.foodCourt)});
+    });
+
+    testWidgets('a drink is guessed from its name, alcohol too, and can go with a meal', (tester) async {
+      tester.view.physicalSize = const Size(800, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(AddMealScreen(date: pastDay)));
+      await tester.pumpAndSettle();
+      await tester.enterText(_field('Meal Name'), 'Tiger Beer');
+      await tester.pump();
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'A drink')).selected, isTrue);
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Alcoholic')).selected, isTrue);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final beer = (await db.getMealEntriesByDate(pastDay)).single;
+      expect((beer.kind, beer.alcohol), (MealKind.drink, true));
+
+      final toast = await db.createMealEntry(MealEntry(date: pastDay, time: DateTime(2026, 10, 20, 8), name: 'Kaya Toast', price: 2.5));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_app(AddMealScreen(sideOf: (await db.getMealEntry(toast))!)));
+      await tester.pumpAndSettle();
+      await tester.enterText(_field('Meal Name'), 'Kopi C');
+      await tester.pump();
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'No alcohol')).selected, isTrue);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final kopi = (await db.getMealEntriesByDate(pastDay)).firstWhere((m) => m.name == 'Kopi C');
+      expect((kopi.kind, kopi.alcohol, kopi.sideOf), (MealKind.drink, false, toast));
+
+      // Editing the toast keeps its drink a drink.
+      await db.updateMealEntry((await db.getMealEntry(toast))!.copyWith(kind: MealKind.snack));
+      expect((await db.getMealEntry(kopi.id!))!.kind, MealKind.drink);
+    });
+
     testWidgets('a brand is saved on the food and comes back with it', (tester) async {
       tester.view.physicalSize = const Size(800, 1800);
       tester.view.devicePixelRatio = 1;

@@ -22,16 +22,22 @@ class FoodSource {
     restaurant: 'Restaurant',
     fastFood: 'Fast food',
     delivery: 'Delivery',
-    free: 'Free',
+    free: 'Treated / free',
   };
 }
 
-/// Whether a food was a meal or a snack. A side has its meal's.
+/// Whether a food was a meal, a snack or a drink. A side has its meal's.
 class MealKind {
   MealKind._();
 
   static const meal = 'meal';
   static const snack = 'snack';
+  static const drink = 'drink';
+
+  static const all = [meal, snack, drink];
+
+  /// [kind] if it's one of [all], else a meal.
+  static String of(Object? kind) => all.contains(kind) ? kind as String : meal;
 }
 
 class MealEntry {
@@ -53,8 +59,11 @@ class MealEntry {
   /// Health score categories set for this meal only; null uses the food's.
   final List<String>? healthTags;
 
-  /// [MealKind.meal] or [MealKind.snack].
+  /// [MealKind.meal], [MealKind.snack] or [MealKind.drink].
   final String kind;
+
+  /// Whether a drink had alcohol; false for anything else.
+  final bool alcohol;
 
   /// The meal this came with as a side (McWings with a McFillet), or null
   /// for a meal or snack of its own.
@@ -68,6 +77,7 @@ class MealEntry {
   final List<String> mods;
 
   bool get isSnack => kind == MealKind.snack;
+  bool get isDrink => kind == MealKind.drink;
   bool get isSide => sideOf != null;
 
   MealEntry({
@@ -87,6 +97,7 @@ class MealEntry {
     this.timeKnown = true,
     this.healthTags,
     this.kind = MealKind.meal,
+    this.alcohol = false,
     this.sideOf,
     this.changes = const [],
     this.mods = const [],
@@ -119,6 +130,7 @@ class MealEntry {
       'time_known': timeKnown ? 1 : 0,
       'health_tags': DietScore.encodeTags(healthTags),
       'kind': kind,
+      'alcohol': alcohol && kind == MealKind.drink ? 1 : 0,
       'side_of': sideOf,
       'changes': Plate.encodeChanges(changes, mods),
     };
@@ -144,7 +156,8 @@ class MealEntry {
       rawText: map['raw_text'] as String?,
       timeKnown: (map['time_known'] as int? ?? 1) != 0,
       healthTags: DietScore.decodeTags(map['health_tags']),
-      kind: map['kind'] == MealKind.snack ? MealKind.snack : MealKind.meal,
+      kind: MealKind.of(map['kind']),
+      alcohol: map['alcohol'] == 1,
       sideOf: map['side_of'] as int?,
       changes: Plate.decodeChanges(map['changes']),
       mods: Plate.decodeMods(map['changes']),
@@ -169,6 +182,7 @@ class MealEntry {
     bool? timeKnown,
     List<String>? healthTags,
     String? kind,
+    bool? alcohol,
     int? sideOf,
     List<PlateChange>? changes,
     List<String>? mods,
@@ -190,6 +204,7 @@ class MealEntry {
       timeKnown: timeKnown ?? this.timeKnown,
       healthTags: healthTags ?? this.healthTags,
       kind: kind ?? this.kind,
+      alcohol: alcohol ?? this.alcohol,
       changes: changes ?? this.changes,
       mods: mods ?? this.mods,
       sideOf: sideOf ?? this.sideOf,

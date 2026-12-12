@@ -135,11 +135,14 @@ class DayLogCard extends ConsumerWidget {
     for (final m in meals) {
       if (m.sideOf != null && ids.contains(m.sideOf)) (sidesOf[m.sideOf] ??= []).add(m);
     }
-    final mealCount = mains.where((m) => !m.isSnack).length;
-    final snackCount = mains.length - mealCount;
+    final mealCount = mains.where((m) => !m.isSnack && !m.isDrink).length;
+    final snackCount = mains.where((m) => m.isSnack).length;
+    // Drinks count wherever they are, with a meal or on their own.
+    final drinkCount = meals.where((m) => m.isDrink).length;
     final counted = [
       if (mealCount > 0) '$mealCount ${mealCount == 1 ? 'meal' : 'meals'}',
       if (snackCount > 0) '$snackCount ${snackCount == 1 ? 'snack' : 'snacks'}',
+      if (drinkCount > 0) '$drinkCount ${drinkCount == 1 ? 'drink' : 'drinks'}',
     ].join(' · ');
     final number = NumberFormat.decimalPattern();
     final hours = night?.totalHours;
@@ -219,6 +222,7 @@ class DayLogCard extends ConsumerWidget {
                         if (f.quantity > 1) '${f.quantity}× ',
                         f.name,
                         if (i == 0 && f.isSnack) ' (snack)',
+                        if (f.isDrink) f.alcohol ? ' (drink, alcohol)' : ' (drink)',
                       ].join(),
                       indent: i > 0,
                       // Its calories, then how healthy it is and why.

@@ -27,7 +27,7 @@ class TidyFix {
   static const types = [kindType, splitType, sideType, brandType];
 
   static const titles = {
-    kindType: 'Snacks, not meals',
+    kindType: 'Snacks and drinks, not meals',
     splitType: 'Two foods in one name',
     sideType: 'Sides logged on their own',
     brandType: 'Brands',
@@ -79,7 +79,7 @@ class TidyFix {
     };
     final meal = j['meal'];
     return switch (j['type']) {
-      kindType when meal is int && (j['kind'] == 'meal' || j['kind'] == 'snack') => TidyFix.kind(mealId: meal, name: name, date: date, kind: j['kind'] as String),
+      kindType when meal is int && (j['kind'] == 'meal' || j['kind'] == 'snack' || j['kind'] == 'drink') => TidyFix.kind(mealId: meal, name: name, date: date, kind: j['kind'] as String),
       splitType when meal is int && j['parts'] is List && (j['parts'] as List).whereType<String>().length > 1 =>
         TidyFix.split(mealId: meal, name: name, date: date, parts: [for (final p in j['parts'] as List) if (p is String && p.trim().isNotEmpty) p.trim()]),
       sideType when meal is int && j['of'] is int => TidyFix.side(mealId: meal, name: name, date: date, mainId: j['of'] as int, mainName: (j['ofName'] as String?) ?? 'its meal'),

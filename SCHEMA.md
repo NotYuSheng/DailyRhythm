@@ -121,6 +121,14 @@ The same `changes` list holds how a meal was made, `{"mod": "less_sugar"}`: a bu
 
 Additive (`shared/services/database/schema_v24.dart`): `learning_entries`, something learnt. `what` (TEXT NOT NULL, one line), optional reflection `so_what` and `now_what`, `topic` (TEXT, free text suggested from ones used), `how` (`work` on the job, `deliberate`, or `conversation` from someone), `minutes` (INTEGER) and `rpe` (1–10, the exercise scale). Indexed by `date`. Exported as `learning_entries.csv`; duplicates are the same day, time and text.
 
+## v25
+
+`shared/services/database/schema_v25.dart`:
+
+- `meal_entries.kind` may now be `drink` as well as `meal` and `snack`. A drink logged with a meal is a side that stays a drink when its meal's kind changes.
+- `meal_entries.alcohol` (INTEGER 0/1, default 0): whether a drink had alcohol. Exported as `Alcohol` (last column of `meal_entries.csv`).
+- Data fix: a side whose source was `free` (used to mean "came with the meal") takes its meal's source. A side with no price came with its meal; one with a price cost extra.
+
 ## Export and import
 
 Every table is exported as a CSV in the export zip. New columns go at the end of a

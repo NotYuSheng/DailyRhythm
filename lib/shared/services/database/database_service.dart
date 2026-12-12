@@ -17,6 +17,7 @@ import 'schema_v21.dart';
 import 'schema_v22.dart';
 import 'schema_v23.dart';
 import 'schema_v24.dart';
+import 'schema_v25.dart';
 import '../../../features/sleep/data/models/sleep_entry.dart';
 import '../../models/nap_entry.dart';
 import '../../../features/meals/data/models/meal_entry.dart';
@@ -30,7 +31,7 @@ class DatabaseService {
   static final DatabaseService instance = DatabaseService._init();
   static Database? _database;
 
-  static const int schemaVersion = 24;
+  static const int schemaVersion = 25;
 
   /// Overrides the database file location (e.g. `inMemoryDatabasePath`).
   @visibleForTesting
@@ -278,6 +279,9 @@ class DatabaseService {
     }
     if (oldVersion < 24) {
       await SchemaV24.apply(db);
+    }
+    if (oldVersion < 25) {
+      await SchemaV25.apply(db);
     }
   }
 
@@ -560,6 +564,7 @@ class DatabaseService {
     await SchemaV22.apply(db);
     await SchemaV23.apply(db);
     await SchemaV24.apply(db);
+    await SchemaV25.apply(db);
   }
 
   // ==================== Sleep Entry CRUD ====================
@@ -828,7 +833,8 @@ class DatabaseService {
 
   /// Saves a changed meal. A food it no longer uses that nothing else
   /// does (a rename) folds into the new one: its name becomes an alias.
-  /// Its sides move with it, and are a meal or a snack as it is.
+  /// Its sides move with it, and are a meal or a snack as it is (a drink
+  /// stays a drink).
   Future<int> updateMealEntry(MealEntry entry) async {
     final db = await database;
     return db.transaction((txn) async {
@@ -837,10 +843,12 @@ class DatabaseService {
       final count = await txn.update('meal_entries', map, where: 'id = ?', whereArgs: [entry.id]);
       await txn.update(
         'meal_entries',
-        {for (final c in ['date', 'time', 'time_known', 'kind']) c: map[c]},
+        {for (final c in ['date', 'time', 'time_known']) c: map[c]},
         where: 'side_of = ?',
         whereArgs: [entry.id],
       );
+      // A drink with a meal stays a drink; other sides are what the meal is.
+      await txn.update('meal_entries', {'kind': map['kind']}, where: "side_of = ? AND kind != 'drink'", whereArgs: [entry.id]);
       final old = before.isEmpty ? null : before.first['food_item_id'] as int?;
       await _dropUnused(txn, 'food_items', 'meal_entries', 'food_item_id', old, into: entry.foodItemId);
       return count;
