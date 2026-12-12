@@ -9,9 +9,13 @@ import 'web_search.dart';
 
 /// Something went wrong talking to the AI: worded for the person.
 class AiException implements Exception {
-  const AiException(this.message);
+  const AiException(this.message, {this.canRetry = false});
 
   final String message;
+
+  /// Whether trying again may work: a timeout, a dropped connection, a
+  /// busy provider. Not a refused key or a wrong address.
+  final bool canRetry;
 
   @override
   String toString() => message;
@@ -171,9 +175,12 @@ class AiClient {
     } on FormatException {
       throw const AiException('That address doesn’t look right.');
     } on TimeoutException {
-      throw AiException('The AI took longer than ${timeout.inSeconds} seconds to answer. Try again.');
+      throw AiException('The AI took longer than ${timeout.inSeconds} seconds to answer. Try again.', canRetry: true);
     } catch (e) {
-      throw AiException('Couldn’t reach ${_endpoint.host}. Check the address and your connection.');
+      // Says what went wrong underneath: a dropped connection reads
+      // differently from an address that doesn't exist.
+      final why = e.toString().split('\n').first;
+      throw AiException('Couldn’t reach ${_endpoint.host} ($why). Check the address and your connection.', canRetry: true);
     }
     if (response.statusCode == 401 || response.statusCode == 403) {
       throw const AiException('The provider refused the API key.');
@@ -182,11 +189,11 @@ class AiClient {
       throw const AiException('Not found: check the address and the model name.');
     }
     if (response.statusCode == 429) {
-      throw const AiException('Too many requests or out of credit. Try again later.');
+      throw const AiException('Too many requests or out of credit. Try again later.', canRetry: true);
     }
     if (response.statusCode == 400 || response.statusCode == 422) throw const _Rejected();
     if (response.statusCode != 200) {
-      throw AiException('The provider answered ${response.statusCode}.');
+      throw AiException('The provider answered ${response.statusCode}.', canRetry: response.statusCode >= 500);
     }
     try {
       final body = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;

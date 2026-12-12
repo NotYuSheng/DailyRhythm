@@ -134,8 +134,9 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
       _showLog = true;
     });
     await _keepAwake(true);
+    TidyReport? found;
     try {
-      final found = await _service.check(_start, _end);
+      found = await _service.check(_start, _end);
       var fixes = found.fixes;
       final ai = _askAi ? ref.read(aiClientProvider) : null;
       if (ai != null) {
@@ -156,6 +157,9 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
       _show(TidyReport(fixes: fixes, flags: found.flags));
     } catch (e) {
       _addLog('Stopped: ${e.toString().split('\n').first}');
+      // What was found by rule still shows; the AI's answers so far are
+      // kept for the next check.
+      if (found != null) _show(found);
       messenger.showSnackBar(SnackBar(content: Text('Stopped: $e')));
     } finally {
       await _keepAwake(false);
