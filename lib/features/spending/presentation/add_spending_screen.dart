@@ -1,7 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/theme/app_theme.dart';
+import 'package:forui/forui.dart';
+
+import '../../garden/presentation/garden_style.dart';
+import '../../../shared/widgets/ui/ui.dart';
+import '../../../shared/widgets/ui/when_pills.dart';
 import '../../../shared/models/spending_entry.dart';
 import '../../../shared/services/database/database_provider.dart';
 import '../../../shared/services/database/repositories/spending_repository.dart';
@@ -27,6 +31,13 @@ class _AddSpendingScreenState extends ConsumerState<AddSpendingScreen> {
   late final _amount = TextEditingController(text: _format(widget.entry?.amount));
   late final _notes = TextEditingController(text: widget.entry?.notes ?? '');
   late String _category = widget.entry?.category ?? SpendingEntry.event;
+  late DateTime _day = dayOf(widget.entry?.date ?? widget.date ?? DateTime.now());
+
+  /// Its time, if it has one: optional, as most aren't timed.
+  late TimeOfDay? _time = switch (widget.entry?.time) {
+    final t? => TimeOfDay.fromDateTime(t),
+    null => null,
+  };
   bool _saving = false;
 
   static String _format(double? v) =>
@@ -53,8 +64,7 @@ class _AddSpendingScreenState extends ConsumerState<AddSpendingScreen> {
       messenger.showSnackBar(const SnackBar(content: Text('Please enter a valid amount')));
       return;
     }
-    final now = DateTime.now();
-    final day = dayOf(widget.entry?.date ?? widget.date ?? now);
+    final day = _day;
     final old = widget.entry;
     // Read before awaiting: the screen may be gone by the time it's saved.
     final container = ProviderScope.containerOf(context, listen: false);
@@ -63,7 +73,10 @@ class _AddSpendingScreenState extends ConsumerState<AddSpendingScreen> {
     await SpendingRepository(container.read(databaseProvider)).save(SpendingEntry(
       id: old?.id,
       date: day,
-      time: old == null ? atTimeOfDay(day, now.hour, now.minute) : old.time,
+      time: switch (_time) {
+        final t? => atTimeOfDay(day, t.hour, t.minute),
+        null => null,
+      },
       label: label,
       amount: amount,
       currency: old?.currency ?? 'SGD',
@@ -72,6 +85,7 @@ class _AddSpendingScreenState extends ConsumerState<AddSpendingScreen> {
       rawText: old?.rawText,
     ));
     container.invalidate(spendingProvider(day));
+    if (old != null) container.invalidate(spendingProvider(dayOf(old.date)));
     if (mounted) navigator.pop();
   }
 
@@ -90,63 +104,62 @@ class _AddSpendingScreenState extends ConsumerState<AddSpendingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.theme.colors;
+    final ink = DayTone.gift.ink(context);
     return Scaffold(
+      backgroundColor: c.background,
       appBar: AppBar(
-        title: Text(widget.entry == null ? 'Event or gift' : 'Edit event or gift'),
+        backgroundColor: c.background,
+        title: Text(widget.entry == null ? 'Event or gift' : 'Edit event or gift', style: uiText(18, FontWeight.w700, c.foreground)),
         actions: [
-          if (widget.entry?.id != null) IconButton(icon: const Icon(Icons.delete), tooltip: 'Delete', onPressed: _delete),
+          if (widget.entry?.id != null) IconButton(icon: const Icon(Icons.delete_outline), tooltip: 'Delete', onPressed: _delete),
           TextButton(onPressed: _saving ? null : _save, child: const Text('Save')),
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(AppTheme.spacePulse3),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(AppTheme.spacePulse3),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextField(
-                    controller: _label,
-                    autofocus: widget.entry == null,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: const InputDecoration(labelText: 'What for', hintText: 'A farewell dinner, a wedding…'),
+          WhenPills(day: _day, onDay: (d) => setState(() => _day = d), time: _time, onTime: (t) => setState(() => _time = t), color: ink),
+          const SizedBox(height: 12),
+          UiCard(children: [
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final cat in SpendingEntry.categories)
+                  UiChoice(
+                    label: SpendingEntry.labels[cat]!,
+                    selected: _category == cat,
+                    onSelected: (_) => setState(() => _category = cat),
+                    tint: DayTone.gift.tint(context),
+                    ink: ink,
                   ),
-                  const SizedBox(height: AppTheme.spacePulse3),
-                  TextField(
-                    controller: _amount,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(labelText: 'Amount', prefixText: '${widget.entry?.currency == null || widget.entry!.currency == 'SGD' ? '\$' : '${widget.entry!.currency} '} '),
-                  ),
-                  const SizedBox(height: AppTheme.spacePulse3),
-                  Wrap(
-                    spacing: AppTheme.spacePulse2,
-                    children: [
-                      for (final c in SpendingEntry.categories)
-                        ChoiceChip(
-                          label: Text(SpendingEntry.labels[c]!),
-                          selected: _category == c,
-                          onSelected: (_) => setState(() => _category = c),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: AppTheme.spacePulse3),
-                  TextField(
-                    controller: _notes,
-                    maxLines: 3,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: const InputDecoration(labelText: 'Notes (optional)'),
-                  ),
-                ],
-              ),
+              ],
             ),
-          ),
-          const SizedBox(height: AppTheme.spacePulse2),
-          Text(
-            'Events and gifts aren’t counted as food spending.',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _label,
+              autofocus: widget.entry == null,
+              style: uiText(17, FontWeight.w600, c.foreground),
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'What for', hintText: 'A farewell dinner, a wedding…'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _amount,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(labelText: 'Amount', prefixText: '${widget.entry?.currency == null || widget.entry!.currency == 'SGD' ? '\$' : '${widget.entry!.currency} '} '),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _notes,
+              maxLines: 3,
+              minLines: 1,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Notes (optional)'),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          Text('Events and gifts aren’t counted as food spending.', style: uiText(13, FontWeight.w400, c.mutedForeground)),
         ],
       ),
     );
