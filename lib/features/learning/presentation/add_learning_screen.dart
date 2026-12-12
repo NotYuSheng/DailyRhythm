@@ -1,7 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/theme/app_theme.dart';
+import 'package:forui/forui.dart';
+
+import '../../garden/presentation/garden_style.dart';
+import '../../../shared/widgets/ui/ui.dart';
+import '../../../shared/widgets/ui/when_pills.dart';
 import '../../../shared/services/database/database_provider.dart';
 import '../../../shared/utils/date_utils.dart';
 import '../../../shared/widgets/dialogs/delete_confirmation_dialog.dart';
@@ -36,6 +40,7 @@ class _AddLearningScreenState extends ConsumerState<AddLearningScreen> {
   late int? _rpe = widget.entry?.rpe;
   late bool _reflect = (widget.entry?.soWhat ?? widget.entry?.nowWhat) != null;
   bool _saving = false;
+  late DateTime _day = dayOf(widget.entry?.date ?? widget.date ?? DateTime.now());
 
   static const _quickMinutes = [15, 30, 60, 120];
 
@@ -71,7 +76,7 @@ class _AddLearningScreenState extends ConsumerState<AddLearningScreen> {
       return;
     }
     final now = DateTime.now();
-    final day = dayOf(widget.entry?.date ?? widget.date ?? now);
+    final day = _day;
     final old = widget.entry;
     // Read before awaiting: the screen may be gone by the time it's saved.
     final container = ProviderScope.containerOf(context, listen: false);
@@ -80,7 +85,11 @@ class _AddLearningScreenState extends ConsumerState<AddLearningScreen> {
     await LearningRepository(container.read(databaseProvider)).save(LearningEntry(
       id: old?.id,
       date: day,
-      time: old?.time ?? atTimeOfDay(day, now.hour, now.minute),
+      // When it was logged, on its day; kept for ordering.
+      time: switch (old?.time) {
+        final t? => atTimeOfDay(day, t.hour, t.minute),
+        null => atTimeOfDay(day, now.hour, now.minute),
+      },
       what: what,
       soWhat: _text(_soWhat),
       nowWhat: _text(_nowWhat),
@@ -90,6 +99,7 @@ class _AddLearningScreenState extends ConsumerState<AddLearningScreen> {
       rpe: _rpe,
     ));
     container.invalidate(learningProvider(day));
+    if (old != null) container.invalidate(learningProvider(dayOf(old.date)));
     container.invalidate(learningTopicsProvider);
     if (mounted) navigator.pop();
   }
@@ -106,163 +116,140 @@ class _AddLearningScreenState extends ConsumerState<AddLearningScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final c = context.theme.colors;
+    final ink = DayTone.learn.ink(context);
+    final tint = DayTone.learn.tint(context);
     final topics = ref.watch(learningTopicsProvider).value ?? const <String>[];
-    final small = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final small = uiText(13, FontWeight.w400, c.mutedForeground);
     return Scaffold(
+      backgroundColor: c.background,
       appBar: AppBar(
-        title: Text(widget.entry == null ? 'Something learnt' : 'Edit what you learnt'),
+        backgroundColor: c.background,
+        title: Text(widget.entry == null ? 'Something learnt' : 'Edit what you learnt', style: uiText(18, FontWeight.w700, c.foreground)),
         actions: [
-          if (widget.entry?.id != null) IconButton(icon: const Icon(Icons.delete), tooltip: 'Delete', onPressed: _delete),
+          if (widget.entry?.id != null) IconButton(icon: const Icon(Icons.delete_outline), tooltip: 'Delete', onPressed: _delete),
           TextButton(onPressed: _saving ? null : _save, child: const Text('Save')),
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(AppTheme.spacePulse3),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(AppTheme.spacePulse3),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextField(
-                    controller: _what,
-                    autofocus: widget.entry == null,
-                    minLines: 1,
-                    maxLines: 4,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: const InputDecoration(labelText: 'What I learnt', hintText: 'One line is enough'),
-                  ),
-                  const SizedBox(height: AppTheme.spacePulse3),
-                  RawAutocomplete<String>(
-                    textEditingController: _topic,
-                    focusNode: _topicFocus,
-                    optionsBuilder: (value) {
-                      final typed = value.text.trim().toLowerCase();
-                      return topics.where((t) => t.toLowerCase().contains(typed) && t.toLowerCase() != typed).take(5);
-                    },
-                    fieldViewBuilder: (context, controller, focusNode, onSubmitted) => TextField(
-                      controller: controller,
-                      focusNode: focusNode,
-                      textCapitalization: TextCapitalization.words,
-                      decoration: const InputDecoration(labelText: 'Topic (optional)', hintText: 'e.g. Flutter, Negotiation'),
-                    ),
-                    optionsViewBuilder: (context, onSelected, options) => Align(
-                      alignment: Alignment.topLeft,
-                      child: Material(
-                        elevation: 4,
-                        borderRadius: BorderRadius.circular(12),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxHeight: 220, maxWidth: 320),
-                          child: ListView(
-                            shrinkWrap: true,
-                            padding: EdgeInsets.zero,
-                            children: [for (final t in options) ListTile(dense: true, title: Text(t), onTap: () => onSelected(t))],
-                          ),
-                        ),
-                      ),
+          WhenPills(day: _day, onDay: (d) => setState(() => _day = d), color: ink),
+          const SizedBox(height: 12),
+          UiCard(children: [
+            TextField(
+              controller: _what,
+              autofocus: widget.entry == null,
+              minLines: 1,
+              maxLines: 4,
+              style: uiText(17, FontWeight.w600, c.foreground),
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'What I learnt', hintText: 'One line is enough'),
+            ),
+            const SizedBox(height: 12),
+            RawAutocomplete<String>(
+              textEditingController: _topic,
+              focusNode: _topicFocus,
+              optionsBuilder: (value) {
+                final typed = value.text.trim().toLowerCase();
+                return topics.where((t) => t.toLowerCase().contains(typed) && t.toLowerCase() != typed).take(5);
+              },
+              fieldViewBuilder: (context, controller, focusNode, onSubmitted) => TextField(
+                controller: controller,
+                focusNode: focusNode,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Topic (optional)', hintText: 'e.g. Flutter, Negotiation'),
+              ),
+              optionsViewBuilder: (context, onSelected, options) => Align(
+                alignment: Alignment.topLeft,
+                child: Material(
+                  elevation: 4,
+                  borderRadius: BorderRadius.circular(12),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 220, maxWidth: 320),
+                    child: ListView(
+                      shrinkWrap: true,
+                      padding: EdgeInsets.zero,
+                      children: [for (final t in options) ListTile(dense: true, title: Text(t), onTap: () => onSelected(t))],
                     ),
                   ),
-                  if (topics.isNotEmpty && _topic.text.isEmpty) ...[
-                    const SizedBox(height: AppTheme.spacePulse2),
-                    Wrap(
-                      spacing: AppTheme.spacePulse2,
-                      runSpacing: AppTheme.spacePulse1,
-                      children: [
-                        for (final t in topics.take(5)) ActionChip(label: Text(t), onPressed: () => setState(() => _topic.text = t)),
-                      ],
-                    ),
-                  ],
-                ],
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: AppTheme.spacePulse3),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(AppTheme.spacePulse3),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('How it came about', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: AppTheme.spacePulse2),
-                  Wrap(
-                    spacing: AppTheme.spacePulse2,
-                    runSpacing: AppTheme.spacePulse2,
-                    children: [
-                      for (final h in LearningHow.all)
-                        ChoiceChip(label: Text(LearningHow.labels[h]!), selected: _how == h, onSelected: (_) => setState(() => _how = h)),
-                    ],
-                  ),
-                  const SizedBox(height: AppTheme.spacePulse3),
-                  Text('Time spent (optional)', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: AppTheme.spacePulse2),
-                  Wrap(
-                    spacing: AppTheme.spacePulse2,
-                    runSpacing: AppTheme.spacePulse2,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      for (final m in _quickMinutes)
-                        ChoiceChip(
-                          label: Text(m < 60 ? '${m}m' : '${m ~/ 60}h'),
-                          selected: _minutes.text.trim() == '$m',
-                          onSelected: (on) => _minutes.text = on ? '$m' : '',
-                        ),
-                      SizedBox(
-                        width: 110,
-                        child: TextField(
-                          controller: _minutes,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: 'Minutes', isDense: true),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppTheme.spacePulse3),
-                  Text('How hard was it? (optional)', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: AppTheme.spacePulse1),
-                  EffortSlider(value: _rpe, cue: Effort.mindCue, onChanged: (v) => setState(() => _rpe = v)),
-                ],
+            if (topics.isNotEmpty && _topic.text.isEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [for (final t in topics.take(5)) ActionChip(label: Text(t), onPressed: () => setState(() => _topic.text = t))],
               ),
+            ],
+          ]),
+          const SizedBox(height: 12),
+          UiCard(title: 'How it came about', children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final h in LearningHow.all)
+                  UiChoice(label: LearningHow.labels[h]!, selected: _how == h, onSelected: (_) => setState(() => _how = h), tint: tint, ink: ink),
+              ],
             ),
-          ),
-          const SizedBox(height: AppTheme.spacePulse3),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(AppTheme.spacePulse3),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Reflect on it'),
-                    subtitle: const Text('So what, and now what? Optional'),
-                    value: _reflect,
-                    onChanged: (v) => setState(() => _reflect = v),
+          ]),
+          const SizedBox(height: 12),
+          UiCard(title: 'Time spent (optional)', children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                for (final m in _quickMinutes)
+                  UiChoice(
+                    label: m < 60 ? '${m}m' : '${m ~/ 60}h',
+                    selected: _minutes.text.trim() == '$m',
+                    onSelected: (on) => _minutes.text = on ? '$m' : '',
+                    tint: tint,
+                    ink: ink,
                   ),
-                  if (_reflect) ...[
-                    TextField(
-                      controller: _soWhat,
-                      minLines: 1,
-                      maxLines: 4,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: const InputDecoration(labelText: 'So what?', hintText: 'Why it matters, what it changes'),
-                    ),
-                    const SizedBox(height: AppTheme.spacePulse3),
-                    TextField(
-                      controller: _nowWhat,
-                      minLines: 1,
-                      maxLines: 4,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: const InputDecoration(labelText: 'Now what?', hintText: 'What you’ll do with it'),
-                    ),
-                  ],
-                ],
-              ),
+                SizedBox(
+                  width: 110,
+                  child: TextField(controller: _minutes, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Minutes', isDense: true)),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: AppTheme.spacePulse2),
+          ]),
+          const SizedBox(height: 12),
+          UiCard(title: 'How hard was it? (optional)', children: [
+            EffortSlider(value: _rpe, cue: Effort.mindCue, onChanged: (v) => setState(() => _rpe = v)),
+          ]),
+          const SizedBox(height: 12),
+          UiCard(children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('Reflect on it', style: uiText(15, FontWeight.w700, c.foreground)),
+              subtitle: Text('So what, and now what? Optional', style: small),
+              value: _reflect,
+              onChanged: (v) => setState(() => _reflect = v),
+            ),
+            if (_reflect) ...[
+              TextField(
+                controller: _soWhat,
+                minLines: 1,
+                maxLines: 4,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(labelText: 'So what?', hintText: 'Why it matters, what it changes'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _nowWhat,
+                minLines: 1,
+                maxLines: 4,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(labelText: 'Now what?', hintText: 'What you’ll do with it'),
+              ),
+            ],
+          ]),
+          const SizedBox(height: 8),
           Text('Only “What I learnt” is needed; the rest is for when you have a moment.', style: small),
         ],
       ),

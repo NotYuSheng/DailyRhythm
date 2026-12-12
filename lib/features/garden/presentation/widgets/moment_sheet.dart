@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:forui/forui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/services/database/database_provider.dart';
@@ -9,6 +10,10 @@ import '../../../tags/data/models/tag.dart';
 import '../../../tags/data/providers/tag_providers.dart';
 import '../../../tags/presentation/tag_icons.dart';
 import '../garden_style.dart';
+import '../../data/garden_providers.dart';
+import '../../../journal/presentation/journal_screen.dart' show moodColor;
+import '../../../../shared/widgets/ui/ui.dart';
+import '../../../../shared/widgets/ui/when_pills.dart';
 
 const momentMoodWords = {1: 'Awful', 2: 'Bad', 3: 'Meh', 4: 'Good', 5: 'Great'};
 
@@ -42,6 +47,7 @@ class _MomentSheetState extends ConsumerState<MomentSheet> {
   late int? _mood = widget.entry?.mood;
   late final _tagIds = <int>{...?widget.entry?.tagIds};
   bool _saving = false;
+  late DateTime _day = widget.entry?.date ?? widget.day;
 
   bool get _editing => widget.entry != null;
 
@@ -55,14 +61,14 @@ class _MomentSheetState extends ConsumerState<MomentSheet> {
 
   Future<void> _save() async {
     setState(() => _saving = true);
-    final day = widget.day;
+    final day = _day;
     try {
       final old = widget.entry;
       await JournalRepository(ref.read(databaseProvider)).save(JournalEntry(
         // A moment is dropped on its day, with no clock time. A change
         // keeps its day and where it came from.
         id: old?.id,
-        date: old?.date ?? day,
+        date: day,
         time: old?.time,
         source: old?.source ?? 'app',
         createdAt: old?.createdAt,
@@ -76,6 +82,8 @@ class _MomentSheetState extends ConsumerState<MomentSheet> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Couldn’t save the moment. Try again.')));
       return;
     }
+    // The caller refreshes the day it opened on; a moved moment's new day too.
+    if (day != widget.day) invalidateGardenDay(ref, day);
     if (mounted) Navigator.pop(context, true);
   }
 
@@ -106,6 +114,8 @@ class _MomentSheetState extends ConsumerState<MomentSheet> {
         return bySymptoms != 0 ? bySymptoms : (order[a] ?? 1 << 20).compareTo(order[b] ?? 1 << 20);
       });
 
+    final c = context.theme.colors;
+    final heading = uiText(15, FontWeight.w700, c.foreground);
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
@@ -113,7 +123,9 @@ class _MomentSheetState extends ConsumerState<MomentSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(_editing ? 'Edit moment' : 'A moment', style: nunito(22, FontWeight.w900, colors.ink)),
+            Text(_editing ? 'Edit moment' : 'A moment', style: uiText(22, FontWeight.w800, c.foreground)),
+            const SizedBox(height: 10),
+            WhenPills(day: _day, onDay: (d) => setState(() => _day = d), color: colors.accent),
             const SizedBox(height: 12),
             TextField(
               controller: _text,
@@ -121,31 +133,35 @@ class _MomentSheetState extends ConsumerState<MomentSheet> {
               autofocus: !_editing,
               minLines: 2,
               maxLines: 5,
+              style: uiText(16, FontWeight.w500, c.foreground),
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(labelText: 'What happened?'),
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 16),
-            Text('How it felt (optional)', style: nunito(15, FontWeight.w800, colors.ink)),
+            Text('How it felt (optional)', style: heading),
             const SizedBox(height: 8),
             Wrap(
               spacing: 6,
               runSpacing: 6,
               children: [
                 for (final MapEntry(key: level, value: word) in momentMoodWords.entries)
-                  ChoiceChip(
-                    label: Text(word),
+                  UiChoice(
+                    label: word,
                     selected: _mood == level,
                     onSelected: (on) => setState(() => _mood = on ? level : null),
+                    // Each mood in its own colour, as on the calendar.
+                    tint: moodColor(context, level).withValues(alpha: .3),
+                    ink: c.foreground,
                   ),
               ],
             ),
             if (about.isNotEmpty) ...[
               const SizedBox(height: 16),
-              Text('About (optional)', style: nunito(15, FontWeight.w800, colors.ink)),
+              Text('About (optional)', style: heading),
               for (final category in categories) ...[
                 const SizedBox(height: 10),
-                Text(category, style: nunito(13, FontWeight.w800, colors.leaf)),
+                Text(category, style: uiText(13, FontWeight.w600, c.mutedForeground)),
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 6,
@@ -157,6 +173,7 @@ class _MomentSheetState extends ConsumerState<MomentSheet> {
                         showCheckmark: false,
                         label: Text(tag.name),
                         selected: _tagIds.contains(tag.id),
+                        selectedColor: DayTone.tag.tint(context),
                         onSelected: (on) => setState(() => on ? _tagIds.add(tag.id!) : _tagIds.remove(tag.id)),
                       ),
                   ],
@@ -171,7 +188,7 @@ class _MomentSheetState extends ConsumerState<MomentSheet> {
                 backgroundColor: colors.accent,
                 foregroundColor: colors.onAccent,
               ),
-              child: Text(_editing ? 'Save changes' : 'Save moment', style: nunito(15, FontWeight.w900, colors.onAccent)),
+              child: Text(_editing ? 'Save changes' : 'Save moment', style: uiText(15, FontWeight.w700, colors.onAccent)),
             ),
             if (_editing) ...[
               const SizedBox(height: 8),
