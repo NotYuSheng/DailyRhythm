@@ -10,7 +10,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:daily_rhythm/features/exercise/data/models/exercise_entry.dart';
-import 'package:daily_rhythm/features/garden/presentation/screens/garden_today_screen.dart';
+import 'package:daily_rhythm/features/today/presentation/today_screen.dart';
 import 'package:daily_rhythm/features/journal/data/models/journal_entry.dart';
 import 'package:daily_rhythm/features/meals/data/models/food_item.dart';
 import 'package:daily_rhythm/features/meals/data/models/meal_entry.dart';
@@ -113,7 +113,7 @@ void main() {
     final db = await openTestDatabase();
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    GardenTodayScreen.clock = () => today.add(const Duration(hours: 19));
+    TodayScreen.clock = () => today.add(const Duration(hours: 19));
     await _seed(db, today);
 
     tester.view.physicalSize = const Size(1080, 2340);
@@ -148,12 +148,12 @@ void main() {
     await shoot('2_your_day');
 
     // Last month: a full garden.
-    await tester.tap(find.text('Garden').last);
+    await tester.tap(find.text('Journal').last);
     await settle();
     await tester.tap(find.byIcon(Icons.arrow_back).hitTestable().first);
     await shoot('3_garden');
 
-    await tester.tap(find.text('Metrics').last);
+    await tester.tap(find.text('Insights').last);
     await settle();
     await tester.tap(find.byTooltip('Previous month'));
     await shoot('4_metrics');
@@ -166,7 +166,7 @@ void main() {
     await tester.tap(find.text('Year'));
     await shoot('6_year');
 
-    GardenTodayScreen.clock = DateTime.now;
+    TodayScreen.clock = DateTime.now;
     await closeTestDatabase();
   });
 }

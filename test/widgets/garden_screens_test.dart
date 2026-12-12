@@ -2,10 +2,8 @@ import 'package:daily_rhythm/features/exercise/data/models/exercise_entry.dart';
 import 'package:daily_rhythm/features/journal/data/models/journal_entry.dart';
 import 'package:daily_rhythm/features/garden/presentation/widgets/day_log_card.dart';
 import 'package:daily_rhythm/features/garden/presentation/screens/garden_month_screen.dart';
-import 'package:daily_rhythm/features/garden/presentation/screens/garden_today_screen.dart';
-import 'package:daily_rhythm/features/garden/presentation/widgets/garden_chip.dart';
+import 'package:daily_rhythm/features/today/presentation/today_screen.dart';
 import 'package:daily_rhythm/features/garden/presentation/widgets/moment_sheet.dart';
-import 'package:daily_rhythm/features/garden/domain/plant.dart';
 import 'package:daily_rhythm/features/garden/presentation/widgets/plant_view.dart';
 import 'package:daily_rhythm/features/meals/data/models/meal_entry.dart';
 import 'package:daily_rhythm/features/exercise/presentation/screens/add_exercise_screen.dart';
@@ -38,20 +36,14 @@ Future<void> tapVisible(WidgetTester tester, Finder finder) async {
 void main() {
   late DatabaseService db;
   final today = dayOf(DateTime.now());
-  // The plant a kind of day grows today, as the caption names it.
-  String grows(PlantSpecies s) {
-    final a = PlantSpec.on(today, species: s).aName;
-    return '${a[0].toUpperCase()}${a.substring(1)}';
-  }
-
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     db = await openTestDatabase();
     // Midday, so a run in the small hours doesn't open on yesterday.
-    GardenTodayScreen.clock = () => today.add(const Duration(hours: 12));
+    TodayScreen.clock = () => today.add(const Duration(hours: 12));
   });
   tearDown(() async {
-    GardenTodayScreen.clock = DateTime.now;
+    TodayScreen.clock = DateTime.now;
     await closeTestDatabase();
   });
 
@@ -66,52 +58,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('today starts as an empty pot', (tester) async {
-    await pump(tester, const GardenTodayScreen());
-    expect(find.text('Today’s plant'), findsOneWidget);
-    expect(find.text('An empty pot, ready for today'), findsOneWidget);
-    expect(find.bySemanticsLabel(RegExp('Empty pot: nothing logged that day')), findsOneWidget);
-  });
-
-  testWidgets('"today was mostly" picks the plant, and picking it again goes back to automatic', (tester) async {
-    await db.upsertMoodEntry(MoodEntry(date: today, timestamp: DateTime.now(), moodLevel: 3, emoji: ''));
-    await pump(tester, const GardenTodayScreen());
-    expect(find.textContaining(grows(PlantSpecies.sprout)), findsOneWidget);
-
-    await tester.tap(find.text('Work'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining(grows(PlantSpecies.cactus)), findsOneWidget);
-    expect(find.textContaining('Picked for you'), findsNothing, reason: 'your own pick isn’t explained');
-    expect((await CheckinRepository(db).forDay(today))?.plantOverride, 'cactus');
-
-    await tester.tap(find.text('Work'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining(grows(PlantSpecies.sprout)), findsOneWidget);
-    expect((await CheckinRepository(db).forDay(today))?.plantOverride, isNull);
-  });
-
-  testWidgets('the automatic plant is not shown as picked, and picking it twice unpicks it', (tester) async {
-    await db.upsertMoodEntry(MoodEntry(date: today, timestamp: DateTime.now(), moodLevel: 3, emoji: ''));
-    await pump(tester, const GardenTodayScreen());
-    GardenChip chip() => tester.widget<GardenChip>(find.widgetWithText(GardenChip, 'A bit of everything'));
-    expect((chip().selected, chip().suggested), (false, true));
-    
-
-    await tester.tap(find.text('A bit of everything'));
-    await tester.pumpAndSettle();
-    expect((chip().selected, chip().suggested), (true, false));
-    expect(find.textContaining('Picked for you'), findsNothing, reason: 'your own pick isn’t explained');
-
-    await tester.tap(find.text('A bit of everything'));
-    await tester.pumpAndSettle();
-    expect((chip().selected, chip().suggested), (false, true));
-    expect((await CheckinRepository(db).forDay(today))?.plantOverride, isNull);
+  testWidgets('today opens titled Today, asking how it is going', (tester) async {
+    await pump(tester, const TodayScreen());
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('How’s today going?'), findsOneWidget);
+    expect(find.byTooltip('Next day'), findsOneWidget);
+    expect(find.text('Back to today'), findsNothing);
   });
 
   testWidgets('check-in saves ratings relative to a usual day', (tester) async {
-    await pump(tester, const GardenTodayScreen());
+    await pump(tester, const TodayScreen());
     await tester.scrollUntilVisible(find.bySemanticsLabel('Stress much lower'), 200, scrollable: find.byType(Scrollable).first);
-    await tester.ensureVisible(find.bySemanticsLabel('Stress much lower'));
+    await tester.ensureVisible(find.bySemanticsLabel('Energy a bit higher'));
     await tester.pumpAndSettle();
     await tester.tap(find.bySemanticsLabel('Energy a bit higher'));
     await tester.tap(find.bySemanticsLabel('Stress much lower'));
@@ -121,9 +79,9 @@ void main() {
   });
 
   testWidgets('a good moment is saved and shown on the day', (tester) async {
-    await pump(tester, const GardenTodayScreen());
-    await tester.scrollUntilVisible(find.text('Log a moment'), 200, scrollable: find.byType(Scrollable).first);
-    await tapVisible(tester, find.text('Log a moment'));
+    await pump(tester, const TodayScreen());
+    await tester.scrollUntilVisible(find.text('Add a moment'), 200, scrollable: find.byType(Scrollable).first);
+    await tapVisible(tester, find.text('Add a moment'));
 
     await tester.enterText(find.byType(TextField), 'Coffee with an old friend');
     await tester.tap(find.descendant(of: find.byType(MomentSheet), matching: find.text('Great')));
@@ -141,7 +99,7 @@ void main() {
   testWidgets('a moment can be changed, keeping its time, and deleted', (tester) async {
     final time = DateTime(today.year, today.month, today.day, 9, 15);
     await JournalRepository(db).save(JournalEntry(date: today, time: time, text: 'Coffe with Sam', mood: 4));
-    await pump(tester, const GardenTodayScreen());
+    await pump(tester, const TodayScreen());
     final scrollable = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(find.text('Coffe with Sam'), 200, scrollable: scrollable);
     await tapVisible(tester, find.text('Coffe with Sam'));
@@ -172,7 +130,7 @@ void main() {
     final fillet = await db.createMealEntry(MealEntry(date: today, time: at(19), name: 'McFillet', price: 6.4));
     await db.createMealEntry(MealEntry(date: today, time: at(19), name: 'McWings', price: 3.6, sideOf: fillet));
     await db.createMealEntry(MealEntry(date: today, time: at(16), name: 'Kaya Toast', kind: MealKind.snack));
-    await pump(tester, const GardenTodayScreen());
+    await pump(tester, const TodayScreen());
     await tester.scrollUntilVisible(find.text('+ McWings'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('1 meal · 1 snack'), findsOneWidget);
     expect(find.text('Kaya Toast (snack)'), findsOneWidget);
@@ -185,7 +143,7 @@ void main() {
     await db.saveSleepEntry(SleepEntry(date: dayBefore, sleepTime: DateTime(dayBefore.year, dayBefore.month, dayBefore.day, 2)));
     await db.saveSleepEntry(SleepEntry(date: today, wakeUpTime: DateTime(today.year, today.month, today.day, 7)));
     await db.createMealEntry(MealEntry(date: today, time: DateTime(today.year, today.month, today.day, 12), name: 'Fried Chicken'));
-    await pump(tester, const GardenTodayScreen());
+    await pump(tester, const TodayScreen());
     await tester.scrollUntilVisible(find.text('How you’re doing'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('5h last night, well under your'), findsOneWidget);
     expect(find.textContaining('Heavier food today'), findsOneWidget);
@@ -195,7 +153,7 @@ void main() {
     for (final (name, hour) in [('Kaya Toast', 8), ('Laksa', 19)]) {
       await db.createMealEntry(MealEntry(date: today, time: DateTime(today.year, today.month, today.day, hour), name: name, quantity: 1));
     }
-    await pump(tester, const GardenTodayScreen());
+    await pump(tester, const TodayScreen());
     await tester.scrollUntilVisible(find.text('Laksa'), 200, scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     final handles = find.byIcon(Icons.drag_indicator);
@@ -210,9 +168,9 @@ void main() {
   });
 
   testWidgets('a moment’s tags are grouped by category, symptoms last', (tester) async {
-    await pump(tester, const GardenTodayScreen());
-    await tester.scrollUntilVisible(find.text('Log a moment'), 200, scrollable: find.byType(Scrollable).first);
-    await tapVisible(tester, find.text('Log a moment'));
+    await pump(tester, const TodayScreen());
+    await tester.scrollUntilVisible(find.text('Add a moment'), 200, scrollable: find.byType(Scrollable).first);
+    await tapVisible(tester, find.text('Add a moment'));
 
     final sheet = find.byType(MomentSheet);
     final appointments = find.descendant(of: sheet, matching: find.text('Appointments'));
@@ -223,8 +181,8 @@ void main() {
     expect(find.descendant(of: sheet, matching: find.widgetWithText(FilterChip, 'Work')), findsOneWidget);
   });
 
-  testWidgets('mood and activities are set for the day, and the plant follows', (tester) async {
-    await pump(tester, const GardenTodayScreen());
+  testWidgets('mood and activities are set for the day', (tester) async {
+    await pump(tester, const TodayScreen());
     final scrollable = find.byType(Scrollable).first;
 
     await tester.scrollUntilVisible(find.bySemanticsLabel('Mood good'), 200, scrollable: scrollable);
@@ -244,20 +202,18 @@ void main() {
     expect([for (final e in await db.getActivityEntriesByDate(today)) e.tagId].length, 1, reason: 'Work was unpicked');
 
     expect(find.text('Social Event'), findsOneWidget);
-    // The plant follows what the day held (the caption is back at the top).
-    await tester.scrollUntilVisible(find.text('${grows(PlantSpecies.tulip)} for time with people'), -300, scrollable: scrollable);
   });
 
   testWidgets('in the small hours Today opens on yesterday until yesterday has its mood', (tester) async {
     final yesterday = today.subtract(const Duration(days: 1));
-    GardenTodayScreen.clock = () => today.add(const Duration(hours: 1, minutes: 30));
-    await pump(tester, const GardenTodayScreen());
+    TodayScreen.clock = () => today.add(const Duration(hours: 1, minutes: 30));
+    await pump(tester, const TodayScreen());
     expect(find.text(DateFormat('EEEE d MMMM').format(yesterday)), findsOneWidget);
     expect(find.text('It’s past midnight, so this is still yesterday.'), findsOneWidget);
 
     await db.upsertMoodEntry(MoodEntry(date: yesterday, timestamp: yesterday, moodLevel: 4, emoji: ''));
     await pump(tester, const SizedBox());
-    await pump(tester, const GardenTodayScreen());
+    await pump(tester, const TodayScreen());
     expect(find.text(DateFormat('EEEE d MMMM').format(today)), findsOneWidget, reason: 'yesterday was wrapped up');
     expect(find.text('It’s past midnight, so this is still yesterday.'), findsNothing);
   });
@@ -266,19 +222,19 @@ void main() {
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
-    await pump(tester, GardenTodayScreen(day: today.subtract(const Duration(days: 3))));
+    await pump(tester, TodayScreen(day: today.subtract(const Duration(days: 3))));
     expect(tester.takeException(), isNull);
-    expect(find.text('Today'), findsWidgets);
+    expect(find.text('Back to today'), findsOneWidget);
   });
 
   testWidgets('from 5am Today opens on today', (tester) async {
-    GardenTodayScreen.clock = () => today.add(const Duration(hours: 5));
-    await pump(tester, const GardenTodayScreen());
+    TodayScreen.clock = () => today.add(const Duration(hours: 5));
+    await pump(tester, const TodayScreen());
     expect(find.text(DateFormat('EEEE d MMMM').format(today)), findsOneWidget);
   });
 
   testWidgets('Activities groups tags, chores on their own, and the day shows what was picked', (tester) async {
-    await pump(tester, const GardenTodayScreen());
+    await pump(tester, const TodayScreen());
     final scrollable = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(find.text('Activities'), 200, scrollable: scrollable);
     await tapVisible(tester, find.text('Activities'));
@@ -300,7 +256,7 @@ void main() {
       totalHours: 7.5,
       sleepTime: DateTime(today.year, today.month, today.day, 23, 45),
     ));
-    await pump(tester, const GardenTodayScreen());
+    await pump(tester, const TodayScreen());
     final scrollable = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(find.text('23:30 → 07:00'), 200, scrollable: scrollable);
     expect(find.text('7h 30m asleep last night'), findsOneWidget);
@@ -309,7 +265,7 @@ void main() {
   });
 
   testWidgets('going back from Activities without Save keeps the day as it was', (tester) async {
-    await pump(tester, const GardenTodayScreen());
+    await pump(tester, const TodayScreen());
     final scrollable = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(find.text('Activities'), 200, scrollable: scrollable);
     await tapVisible(tester, find.text('Activities'));
@@ -324,7 +280,7 @@ void main() {
     for (final (i, name) in ['Kaya toast', 'Chicken rice', 'Laksa'].indexed) {
       await db.createMealEntry(MealEntry(date: today, time: today.add(Duration(hours: 8 + i * 4)), name: name));
     }
-    await pump(tester, const GardenTodayScreen());
+    await pump(tester, const TodayScreen());
     await tester.scrollUntilVisible(find.text('Laksa'), 200, scrollable: find.byType(Scrollable).first);
     final ys = [for (final n in ['Kaya toast', 'Chicken rice', 'Laksa']) tester.getTopLeft(find.text(n)).dy];
     expect(ys, orderedEquals([...ys]..sort()));
@@ -332,14 +288,14 @@ void main() {
 
   testWidgets('the exercise row shows how hard the day was and what it burned', (tester) async {
     await db.createExerciseEntry(ExerciseEntry(date: today, timestamp: today, type: ExerciseType.run, distance: 5));
-    await pump(tester, const GardenTodayScreen());
+    await pump(tester, const TodayScreen());
     await tester.scrollUntilVisible(find.text('1 logged · ≈350 kcal burned'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('≈350 kcal burned'), findsOneWidget, reason: '5 km at the default 70 kg');
   });
 
   testWidgets('meals are listed and open the meal editor', (tester) async {
     await db.createMealEntry(MealEntry(date: today, time: DateTime.now(), name: 'Chicken rice', price: 4.5));
-    await pump(tester, const GardenTodayScreen());
+    await pump(tester, const TodayScreen());
     final scrollable = find.byType(Scrollable).first;
 
     await tester.scrollUntilVisible(find.text('Chicken rice'), 200, scrollable: scrollable);
@@ -355,7 +311,7 @@ void main() {
 
   testWidgets('each meal shows its calories, then its health score', (tester) async {
     await db.createMealEntry(MealEntry(date: today, time: DateTime.now(), name: 'Fried rice', calories: 650));
-    await pump(tester, const GardenTodayScreen());
+    await pump(tester, const TodayScreen());
     await tester.scrollUntilVisible(find.text('≈650 kcal · Health 2/5 · fried'), 200, scrollable: find.byType(Scrollable).first);
   });
 
@@ -364,7 +320,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await tester.pumpWidget(const ProviderScope(child: DailyRhythmApp()));
     await tester.pumpAndSettle();
-    expect(find.text('Today\u2019s plant'), findsOneWidget);
+    expect(find.text('How’s today going?'), findsOneWidget);
     for (final tab in ['Today', 'Journal', 'Insights', 'Me']) {
       expect(find.bySemanticsLabel(tab), findsOneWidget, reason: '$tab is a tab');
     }
@@ -388,13 +344,13 @@ void main() {
     final yesterday = DateTime(today.year, today.month, today.day - 1);
     await db.createMealEntry(MealEntry(date: yesterday, time: yesterday, name: 'Chicken rice', price: 4));
     await db.createMealEntry(MealEntry(date: yesterday, time: yesterday, name: 'Apple'));
-    await pump(tester, const GardenTodayScreen());
-    expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.chevron_right)).onPressed, isNull,
+    await pump(tester, const TodayScreen());
+    expect(tester.widget<IconButton>(find.ancestor(of: find.byTooltip('Next day'), matching: find.byType(IconButton))).onPressed, isNull,
         reason: 'no stepping into the future');
 
     await tester.tap(find.byTooltip('Previous day'));
     await tester.pumpAndSettle();
-    expect(find.text('This day\u2019s plant'), findsOneWidget);
+    expect(find.text('Yesterday'), findsOneWidget);
     final scrollable = find.byType(Scrollable).first;
 
     await tester.scrollUntilVisible(find.bySemanticsLabel('Mood good'), 200, scrollable: scrollable);
@@ -423,14 +379,14 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(find.text('Back to today'), -300, scrollable: scrollable);
+    await tapVisible(tester, find.text('Back to today'));
+    expect(find.text('Back to today'), findsNothing, reason: 'no jump button on today itself');
     await tester.scrollUntilVisible(find.text('Today'), -300, scrollable: scrollable);
-    await tapVisible(tester, find.text('Today'));
-    expect(find.text('Today'), findsNothing, reason: 'no jump button on today itself');
-    await tester.scrollUntilVisible(find.text('Today\u2019s plant'), -300, scrollable: scrollable);
   });
 
   testWidgets('weight is logged, changed and removed on the day', (tester) async {
-    await pump(tester, const GardenTodayScreen());
+    await pump(tester, const TodayScreen());
     final tile = find.text('Weight');
     await tester.scrollUntilVisible(tile, 300, scrollable: find.byType(Scrollable).first);
     await tapVisible(tester, tile);
@@ -460,7 +416,7 @@ void main() {
 
     await tester.tap(find.bySemanticsLabel(RegExp(r'^5 June, nothing logged')));
     await tester.pumpAndSettle();
-    expect(tester.widget<GardenTodayScreen>(find.byType(GardenTodayScreen)).day, DateTime(2025, 6, 5));
+    expect(tester.widget<TodayScreen>(find.byType(TodayScreen)).day, DateTime(2025, 6, 5));
     tester.state<NavigatorState>(find.byType(Navigator).first).pop();
     await tester.pumpAndSettle();
     expect(find.text('A quiet day'), findsOneWidget, reason: 'still picked on the way back');

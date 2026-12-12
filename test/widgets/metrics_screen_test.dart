@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:daily_rhythm/features/exercise/data/models/exercise_entry.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:daily_rhythm/shared/models/mood_entry.dart';
-import 'package:daily_rhythm/features/garden/presentation/screens/garden_today_screen.dart';
+import 'package:daily_rhythm/features/today/presentation/today_screen.dart';
 import 'package:daily_rhythm/features/profile/data/weight_repository.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -128,7 +128,7 @@ void main() {
     // Today's plant sways for ever, so pump the page transition through.
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(GardenTodayScreen), findsOneWidget);
+    expect(find.byType(TodayScreen), findsOneWidget);
   });
 
   testWidgets('Metrics checks the last 7 days against the weekly guide', (tester) async {

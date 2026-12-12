@@ -1,6 +1,6 @@
 import 'package:daily_rhythm/core/theme/app_theme.dart';
 import 'package:daily_rhythm/features/tags/presentation/screens/tags_screen.dart';
-import 'package:daily_rhythm/features/garden/presentation/screens/garden_today_screen.dart';
+import 'package:daily_rhythm/features/today/presentation/today_screen.dart';
 import 'package:daily_rhythm/main.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,20 +47,20 @@ void main() {
 
         // Midday, so a run in the small hours doesn't open on yesterday.
         final now = DateTime.now();
-        GardenTodayScreen.clock = () => DateTime(now.year, now.month, now.day, 12);
-        addTearDown(() => GardenTodayScreen.clock = DateTime.now);
+        TodayScreen.clock = () => DateTime(now.year, now.month, now.day, 12);
+        addTearDown(() => TodayScreen.clock = DateTime.now);
 
         await tester.pumpWidget(const ProviderScope(child: DailyRhythmApp()));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: 'Today tab threw while rendering');
-        expect(find.text('Today\u2019s plant'), findsOneWidget);
+        expect(find.text('How’s today going?'), findsOneWidget);
 
         for (final tab in ['Journal', 'Insights', 'Me', 'Today']) {
           await tester.tap(find.text(tab).last);
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: '$tab tab threw while rendering');
         }
-        expect(Theme.of(tester.element(find.text('Today\u2019s plant'))).brightness,
+        expect(Theme.of(tester.element(find.text('How’s today going?'))).brightness,
             mode == 'light' ? Brightness.light : Brightness.dark);
 
         // Icons must stand out against the page in both modes; the old

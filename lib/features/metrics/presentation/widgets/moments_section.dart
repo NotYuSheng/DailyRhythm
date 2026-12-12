@@ -6,7 +6,7 @@ import '../../../../shared/services/database/database_provider.dart';
 import '../../../../shared/services/database/repositories/journal_repository.dart';
 import '../../../../shared/utils/date_utils.dart';
 import '../../../garden/presentation/garden_style.dart';
-import '../../../garden/presentation/screens/garden_today_screen.dart';
+import '../../../today/presentation/today_screen.dart';
 import '../../../garden/presentation/widgets/moment_sheet.dart';
 import '../../../journal/data/models/journal_entry.dart';
 import '../../../journal/domain/highlights.dart';
@@ -44,7 +44,7 @@ class MomentsSection extends ConsumerWidget {
           for (final m in highlights)
             InkWell(
               borderRadius: BorderRadius.circular(12),
-              onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GardenTodayScreen(day: m.date))),
+              onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => TodayScreen(day: m.date))),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Column(
