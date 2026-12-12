@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../exercise/data/providers/weekly_guide_provider.dart';
 import '../../../exercise/domain/weekly_guide.dart';
 import '../../../garden/presentation/garden_style.dart';
+import '../../../../shared/widgets/ui/ui.dart';
 
 /// The last 7 days of exercise against the weekly guide, and advice.
 class WeeklyGuideSection extends ConsumerWidget {
@@ -47,7 +48,7 @@ class WeeklyGuideSection extends ConsumerWidget {
                     padding: const EdgeInsets.only(top: 2, right: 8),
                     child: Icon(Icons.tips_and_updates_outlined, size: 16, color: DayTone.move.ink(context)),
                   ),
-                  Expanded(child: Text(line, style: nunito(13, FontWeight.w700, colors.ink))),
+                  Expanded(child: Text(line, style: uiText(13, FontWeight.w700, colors.ink))),
                 ],
               ),
             ),
@@ -77,10 +78,10 @@ class _Bar extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(child: Text(label, style: nunito(13, FontWeight.w800, colors.ink))),
+              Expanded(child: Text(label, style: uiText(13, FontWeight.w600, colors.ink))),
               if (met) Icon(Icons.check_circle, size: 16, color: DayTone.move.ink(context)),
               const SizedBox(width: 4),
-              Text(text, style: nunito(13, FontWeight.w800, colors.muted)),
+              Text(text, style: uiText(13, FontWeight.w600, colors.muted)),
             ],
           ),
           const SizedBox(height: 4),

@@ -7,6 +7,7 @@ import '../../data/models/metric_data.dart';
 import '../../data/providers/metrics_providers.dart';
 import '../../data/services/day_ratings_service.dart';
 import 'level_sections.dart';
+import '../../../../shared/widgets/ui/ui.dart';
 
 /// How days went (mood, energy, stress, focus), how that differed on days
 /// with each tag, and the watch's averages, as garden cards.
@@ -21,7 +22,7 @@ class DayRatingsSection extends ConsumerWidget {
     final report = ref.watch(dayRatingsProvider(range));
     return report.when(
       loading: () => const SizedBox(height: 160, child: Center(child: CircularProgressIndicator())),
-      error: (_, _) => Text('Day ratings aren’t available right now.', style: nunito(14, FontWeight.w600, colors.muted)),
+      error: (_, _) => Text('Day ratings aren’t available right now.', style: uiText(14, FontWeight.w600, colors.muted)),
       data: (r) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -46,7 +47,7 @@ class DayRatingsSection extends ConsumerWidget {
                             child: Icon(c.difference > 0 ? Icons.north_east : Icons.south_east, size: 18, color: colors.leaf),
                           ),
                           const SizedBox(width: 8),
-                          Expanded(child: Text(c.text, style: nunito(14, FontWeight.w600, colors.ink))),
+                          Expanded(child: Text(c.text, style: uiText(14, FontWeight.w600, colors.ink))),
                         ],
                       ),
                     ),
@@ -95,11 +96,11 @@ class _WatchTile extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(m.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: nunito(12, FontWeight.w800, colors.leaf)),
-          Text('${fmt(average.average)}${m.unit.isEmpty ? '' : ' ${m.unit}'}', style: nunito(20, FontWeight.w900, colors.ink)),
+          Text(m.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: uiText(12, FontWeight.w600, colors.leaf)),
+          Text('${fmt(average.average)}${m.unit.isEmpty ? '' : ' ${m.unit}'}', style: uiText(20, FontWeight.w700, colors.ink)),
           Text(
             previous == null ? '${average.days} days' : 'Before: ${fmt(previous)}',
-            style: nunito(12, FontWeight.w600, colors.muted),
+            style: uiText(12, FontWeight.w600, colors.muted),
           ),
         ],
       ),

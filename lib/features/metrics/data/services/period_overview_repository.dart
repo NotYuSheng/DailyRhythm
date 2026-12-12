@@ -60,7 +60,8 @@ class PeriodOverviewRepository {
     }
     final eventSpend = <DateTime, double>{};
     for (final e in await SpendingRepository(_db).inRange(start, end)) {
-      if (e.currency == 'SGD') eventSpend[dayOf(e.date)] = (eventSpend[dayOf(e.date)] ?? 0) + e.amount;
+      // Cabs are their own spending, not events.
+      if (e.currency == 'SGD' && !e.isCab) eventSpend[dayOf(e.date)] = (eventSpend[dayOf(e.date)] ?? 0) + e.amount;
     }
 
     final energy = <DateTime, int>{

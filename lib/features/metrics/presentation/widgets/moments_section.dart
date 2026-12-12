@@ -11,6 +11,7 @@ import '../../../garden/presentation/widgets/moment_sheet.dart';
 import '../../../journal/data/models/journal_entry.dart';
 import '../../../journal/domain/highlights.dart';
 import '../../data/models/metric_data.dart';
+import '../../../../shared/widgets/ui/ui.dart';
 
 /// The period's moments, up to today; all time from the first entry.
 final periodMomentsProvider = FutureProvider.autoDispose.family<List<JournalEntry>, DateRange>((ref, range) async {
@@ -50,10 +51,10 @@ class MomentsSection extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('“${m.text.trim()}”', style: nunito(15, FontWeight.w700, colors.ink)),
+                    Text('“${m.text.trim()}”', style: uiText(15, FontWeight.w700, colors.ink)),
                     Text(
                       [DateFormat('EEE d MMM y').format(m.date), if (momentMoodWords[m.mood] case final w?) w].join(' · '),
-                      style: nunito(12, FontWeight.w700, colors.muted),
+                      style: uiText(12, FontWeight.w700, colors.muted),
                     ),
                   ],
                 ),

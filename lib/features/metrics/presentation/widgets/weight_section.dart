@@ -9,6 +9,7 @@ import '../../../health/data/models/health_metric.dart';
 import '../../../profile/data/profile_providers.dart';
 import '../../../profile/data/weight_repository.dart';
 import '../../data/models/metric_data.dart';
+import '../../../../shared/widgets/ui/ui.dart';
 
 /// Weight over the period: the latest, the change since the first, and a
 /// line between them. Weight is logged on Today.
@@ -36,13 +37,13 @@ class WeightSection extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (last == null)
-            Text('Log your weight on Today now and then to see how it changes.', style: nunito(14, FontWeight.w600, colors.muted))
+            Text('Log your weight on Today now and then to see how it changes.', style: uiText(14, FontWeight.w600, colors.muted))
           else ...[
-            Text('${kg(last.value)} on ${_day.format(last.date)}', style: nunito(18, FontWeight.w900, colors.ink)),
+            Text('${kg(last.value)} on ${_day.format(last.date)}', style: uiText(18, FontWeight.w700, colors.ink)),
             if (change != null)
               Text(
                 '${change >= 0 ? '+' : '−'}${change.abs().toStringAsFixed(1)} kg since ${_day.format(first!.date)}',
-                style: nunito(13, FontWeight.w700, colors.muted),
+                style: uiText(13, FontWeight.w700, colors.muted),
               ),
             if (weights.length >= 2) ...[
               const SizedBox(height: 10),

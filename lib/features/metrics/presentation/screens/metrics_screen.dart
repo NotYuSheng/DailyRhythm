@@ -1,5 +1,7 @@
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../core/theme/app_theme.dart';
 import '../../data/models/metric_data.dart';
 import '../../data/providers/metrics_providers.dart';
@@ -13,6 +15,10 @@ import '../../data/models/period_overview.dart';
 import '../widgets/period_overview_section.dart';
 import '../widgets/weight_section.dart';
 import '../widgets/weekly_guide_section.dart';
+import '../widgets/glance_section.dart';
+
+import 'package:forui/forui.dart';
+import '../../../../shared/widgets/ui/ui.dart';
 
 class MetricsScreen extends ConsumerStatefulWidget {
   const MetricsScreen({super.key, this.month});
@@ -34,88 +40,133 @@ class _MetricsScreenState extends ConsumerState<MetricsScreen> {
   DateRange get _selectedRange => _selectedRangeFor(_anchor ?? DateTime.now());
 
   void _step(int delta) => setState(() {
-        final day = _anchor ?? DateTime.now();
-        final next = switch (_period) {
-          _Period.week => DateTime(day.year, day.month, day.day + 7 * delta),
-          _Period.month => DateTime(day.year, day.month + delta),
-          _Period.year => DateTime(day.year + delta),
-          _Period.all => day,
-        };
-        // Back at the period holding today: follow it again.
-        final today = DateTime.now();
-        _anchor = _selectedRangeFor(next).end.isBefore(DateTime(today.year, today.month, today.day)) ? next : null;
-      });
+    final day = _anchor ?? DateTime.now();
+    final next = switch (_period) {
+      _Period.week => DateTime(day.year, day.month, day.day + 7 * delta),
+      _Period.month => DateTime(day.year, day.month + delta),
+      _Period.year => DateTime(day.year + delta),
+      _Period.all => day,
+    };
+    // Back at the period holding today: follow it again.
+    final today = DateTime.now();
+    _anchor = _selectedRangeFor(next).end.isBefore(DateTime(today.year, today.month, today.day)) ? next : null;
+  });
 
   DateRange _selectedRangeFor(DateTime day) => switch (_period) {
-        _Period.week => DateRange.week(day),
-        _Period.month => DateRange.month(day),
-        _Period.year => DateRange.year(day),
-        _Period.all => DateRange.allTime(),
-      };
+    _Period.week => DateRange.week(day),
+    _Period.month => DateRange.month(day),
+    _Period.year => DateRange.year(day),
+    _Period.all => DateRange.allTime(),
+  };
+
+  /// The area shown below the glance.
+  _Area _area = _Area.overview;
 
   @override
   Widget build(BuildContext context) {
     final colors = GardenColors.of(context);
+    final range = _selectedRange;
+    final scale = _period.scale;
+    const gap = SizedBox(height: 14);
+    final sections = switch (_area) {
+      _Area.overview => [
+        // The period's plants at a glance; tap for the calendar.
+        GardenSceneCard(range: range),
+        // What was written, and a few moments worth seeing again.
+        MomentsSection(range: range),
+        FunFactsSection(range: range),
+        _buildActivityBreakdown(),
+      ],
+      _Area.sleep => [
+        PeriodOverviewSection(scale: scale, range: range, metrics: const [YearMetric.sleep], parts: const {OverviewPart.days, OverviewPart.sleep}),
+      ],
+      _Area.mood => [
+        PeriodOverviewSection(scale: scale, range: range, metrics: const [YearMetric.mood, YearMetric.energy], parts: const {OverviewPart.days}),
+        // Mood, energy, stress and focus; tag comparisons; watch.
+        DayRatingsSection(range: range),
+      ],
+      _Area.exercise => [
+        PeriodOverviewSection(
+          scale: scale,
+          range: range,
+          metrics: const [YearMetric.effort, YearMetric.steps],
+          parts: const {OverviewPart.days, OverviewPart.bodyTable},
+        ),
+        EffortSection(range: range),
+        // The last 7 days against the weekly guide, with advice.
+        const WeeklyGuideSection(),
+        WeightSection(range: range),
+      ],
+      _Area.money => [
+        PeriodOverviewSection(
+          scale: scale,
+          range: range,
+          metrics: const [YearMetric.calories, YearMetric.health],
+          parts: const {OverviewPart.days, OverviewPart.foodTable},
+        ),
+        FoodSection(range: range),
+        MoneySection(range: range),
+      ],
+    };
 
     return Scaffold(
       backgroundColor: colors.ground,
       appBar: AppBar(
         backgroundColor: colors.ground,
         elevation: 0,
-        title: Text('Metrics', style: nunito(20, FontWeight.w900, colors.ink)),
+        scrolledUnderElevation: 0,
+        title: Text('Insights', style: uiText(20, FontWeight.w700, colors.ink)),
         centerTitle: true,
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppTheme.spacePulse3),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Time Range Selector
             _buildTimeRangeSelector(),
-            const SizedBox(height: AppTheme.spacePulse4),
-
-            // The period's plants at a glance; tap for the calendar.
-            GardenSceneCard(range: _selectedRange),
-            const SizedBox(height: AppTheme.spacePulse4),
-
-            // What was written, and a few moments worth seeing again.
-            MomentsSection(range: _selectedRange),
-            const SizedBox(height: AppTheme.spacePulse4),
-
-            FunFactsSection(range: _selectedRange),
-            const SizedBox(height: AppTheme.spacePulse4),
-
-            // The period in a few lines: sleep, mood and exercise against
-            // the period before.
-            _buildInsights(),
-            const SizedBox(height: AppTheme.spacePulse3),
-
-            // Every day, mood and sleep by group, and a row per group: a week by day up to all time by year.
-            PeriodOverviewSection(scale: _period.scale, range: _selectedRange),
-            const SizedBox(height: AppTheme.spacePulse3),
-
-            // Weight over the period, and logging today's.
-            WeightSection(range: _selectedRange),
-            const SizedBox(height: AppTheme.spacePulse3),
-
-            // How hard the exercise days were, and how much was eaten
-            EffortSection(range: _selectedRange),
-            const SizedBox(height: AppTheme.spacePulse3),
-            // The last 7 days against the weekly guide, with advice.
-            const WeeklyGuideSection(),
-            const SizedBox(height: AppTheme.spacePulse3),
-            FoodSection(range: _selectedRange),
-            const SizedBox(height: AppTheme.spacePulse3),
-
-            // Mood, energy, stress and focus; tag comparisons; watch
-            DayRatingsSection(range: _selectedRange),
-            const SizedBox(height: AppTheme.spacePulse3),
-
-            // Activity Breakdown
-            _buildActivityBreakdown(),
+            gap,
+            // Sleep, mood, exercise and spending against the period before;
+            // each opens its area.
+            GlanceGrid(range: range, onOpen: (area) => setState(() => _area = _Area.values.byName(area))),
+            const SizedBox(height: 18),
+            _buildAreaTabs(),
+            gap,
+            for (final (i, section) in sections.indexed) ...[if (i > 0) gap, section],
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildAreaTabs() {
+    final colors = GardenColors.of(context);
+    // Five to a row: they fit a phone, and shrink rather than overflow.
+    return Row(
+      children: [
+        for (final (i, area) in _Area.values.indexed) ...[
+          if (i > 0) const SizedBox(width: 6),
+          Expanded(
+            child: ChoiceChip(
+              materialTapTargetSize: MaterialTapTargetSize.padded,
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+              label: SizedBox(
+                width: double.infinity,
+                child: FittedBox(fit: BoxFit.scaleDown, child: Text(area.label, maxLines: 1)),
+              ),
+              selected: area == _area,
+              showCheckmark: false,
+              labelStyle: uiText(13, area == _area ? FontWeight.w600 : FontWeight.w500, area == _area ? colors.card : colors.ink),
+              selectedColor: colors.ink,
+              backgroundColor: colors.card,
+              side: BorderSide(color: area == _area ? colors.ink : context.theme.colors.border),
+              shape: const StadiumBorder(),
+              onSelected: (_) => setState(() => _area = area),
+            ),
+          ),
+        ],
+      ],
     );
   }
 
@@ -161,7 +212,7 @@ class _MetricsScreenState extends ConsumerState<MetricsScreen> {
               Expanded(
                 child: Semantics(
                   liveRegion: true,
-                  child: Text(range.label, textAlign: TextAlign.center, style: nunito(17, FontWeight.w900, colors.ink)),
+                  child: Text(range.label, textAlign: TextAlign.center, style: uiText(17, FontWeight.w700, colors.ink)),
                 ),
               ),
               IconButton(
@@ -192,26 +243,29 @@ class _MetricsScreenState extends ConsumerState<MetricsScreen> {
 
           // Habits on nearly every day say little; list them once, then
           // rank what varied.
-          final everyday = [for (final a in metrics.topActivities) if (a.everyday) a.tagName];
+          final everyday = [
+            for (final a in metrics.topActivities)
+              if (a.everyday) a.tagName,
+          ];
           final varied = metrics.topActivities.where((a) => !a.everyday).take(5).toList();
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (everyday.isNotEmpty) ...[
-                Text('Most days', style: nunito(13, FontWeight.w800, colors.leaf)),
-                Text(everyday.join(', '), style: nunito(14, FontWeight.w700, colors.ink)),
+                Text('Most days', style: uiText(13, FontWeight.w600, colors.leaf)),
+                Text(everyday.join(', '), style: uiText(14, FontWeight.w700, colors.ink)),
                 if (varied.isNotEmpty) const SizedBox(height: AppTheme.spacePulse3),
               ],
-              if (varied.isNotEmpty) Text('Some days', style: nunito(13, FontWeight.w800, colors.leaf)),
+              if (varied.isNotEmpty) Text('Some days', style: uiText(13, FontWeight.w600, colors.leaf)),
               for (final activity in varied)
                 Padding(
                   padding: const EdgeInsets.only(top: AppTheme.spacePulse2),
                   child: Row(
                     children: [
-                      Expanded(child: Text(activity.tagName, style: nunito(14, FontWeight.w700, colors.ink))),
-                      Text('${activity.count} ${activity.count == 1 ? 'day' : 'days'}', style: nunito(14, FontWeight.w900, colors.ink)),
+                      Expanded(child: Text(activity.tagName, style: uiText(14, FontWeight.w700, colors.ink))),
+                      Text('${activity.count} ${activity.count == 1 ? 'day' : 'days'}', style: uiText(14, FontWeight.w700, colors.ink)),
                       const SizedBox(width: AppTheme.spacePulse2),
-                      Text('${activity.percentage.toStringAsFixed(0)}%', style: nunito(12, FontWeight.w700, colors.muted)),
+                      Text('${activity.percentage.toStringAsFixed(0)}%', style: uiText(12, FontWeight.w700, colors.muted)),
                     ],
                   ),
                 ),
@@ -224,77 +278,27 @@ class _MetricsScreenState extends ConsumerState<MetricsScreen> {
     );
   }
 
-  Widget _buildInsights() {
-    final insightsAsync = ref.watch(metricsInsightsProvider(_selectedRange));
-    final colors = GardenColors.of(context);
-
-    return GardenSection(
-      // All time has nothing before it.
-      title: _selectedRange.isAllTime ? 'At a glance' : 'Compared with before',
-      colors: GardenColors.of(context),
-      child: insightsAsync.when(
-        data: (insights) {
-          if (insights.isEmpty) {
-            return _buildEmptyState('Not enough logged yet to compare');
-          }
-
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: insights.map((insight) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: AppTheme.spacePulse2),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      _getInsightIcon(insight.type),
-                      size: 16,
-                      color: colors.leaf,
-                    ),
-                    const SizedBox(width: AppTheme.spacePulse2),
-                    Expanded(
-                      child: Text(
-                        insight.text,
-                        style: nunito(14, FontWeight.w600, colors.ink),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }).toList(),
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, _) => _buildEmptyState('Error generating insights'),
-      ),
-    );
-  }
-
-  IconData _getInsightIcon(InsightType type) {
-    switch (type) {
-      case InsightType.positive:
-        return Icons.trending_up;
-      case InsightType.negative:
-        return Icons.trending_down;
-      case InsightType.correlation:
-        return Icons.insights;
-      case InsightType.neutral:
-        return Icons.info_outline;
-    }
-  }
-
   Widget _buildEmptyState(String message) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(AppTheme.spacePulse3),
-        child: Text(
-          message,
-          textAlign: TextAlign.center,
-          style: nunito(14, FontWeight.w600, GardenColors.of(context).muted),
-        ),
+        child: Text(message, textAlign: TextAlign.center, style: uiText(14, FontWeight.w600, GardenColors.of(context).muted)),
       ),
     );
   }
+}
+
+/// The areas of Insights, one shown at a time.
+enum _Area {
+  overview('Overview'),
+  sleep('Sleep'),
+  mood('Mood'),
+  exercise('Exercise'),
+  money('Money');
+
+  const _Area(this.label);
+
+  final String label;
 }
 
 /// The kinds of period Metrics shows; all but [all] step with arrows.

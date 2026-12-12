@@ -16,6 +16,7 @@ import '../../../garden/presentation/screens/year_gardens_screen.dart';
 import '../../data/models/metric_data.dart';
 import '../../data/services/level_report.dart' show previousPeriod, previousWord;
 import 'garden_motion.dart';
+import '../../../../shared/widgets/ui/ui.dart';
 
 /// Every day of a period, all time from the first entry.
 final periodGardenProvider = FutureProvider.autoDispose.family<List<GardenDay>, DateRange>((ref, range) async {
@@ -79,8 +80,8 @@ class GardenSceneCard extends ConsumerWidget {
                   padding: const EdgeInsets.fromLTRB(6, 2, 6, 8),
                   child: Row(
                     children: [
-                      Expanded(child: Text(title, style: nunito(18, FontWeight.w900, colors.ink))),
-                      Text('Calendar ›', style: nunito(14, FontWeight.w800, colors.accent)),
+                      Expanded(child: Text(title, style: uiText(18, FontWeight.w700, colors.ink))),
+                      Text('Calendar ›', style: uiText(14, FontWeight.w600, colors.accent)),
                     ],
                   ),
                 ),
@@ -103,7 +104,7 @@ class GardenSceneCard extends ConsumerWidget {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(6, 8, 6, 2),
-                  child: Text(caption(days ?? const [], previous, range, shown: shown), style: nunito(14, FontWeight.w700, colors.ink)),
+                  child: Text(caption(days ?? const [], previous, range, shown: shown), style: uiText(14, FontWeight.w700, colors.ink)),
                 ),
                 if (plants.length > 1)
                   Padding(
@@ -209,8 +210,8 @@ class _DayKinds extends StatelessWidget {
             decoration: BoxDecoration(color: colors.bed, borderRadius: BorderRadius.circular(12)),
             child: Text.rich(
               TextSpan(children: [
-                TextSpan(text: '${kind.label} ', style: nunito(13, FontWeight.w800, colors.ink)),
-                TextSpan(text: '$n · ${(n / total * 100).round()}%', style: nunito(13, FontWeight.w700, colors.muted)),
+                TextSpan(text: '${kind.label} ', style: uiText(13, FontWeight.w600, colors.ink)),
+                TextSpan(text: '$n · ${(n / total * 100).round()}%', style: uiText(13, FontWeight.w700, colors.muted)),
               ]),
             ),
           ),

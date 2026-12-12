@@ -6,6 +6,7 @@ import '../../data/models/metric_data.dart';
 import '../../data/providers/metrics_providers.dart';
 import '../../data/services/fun_facts_service.dart';
 import '../screens/fact_detail_screen.dart';
+import '../../../../shared/widgets/ui/ui.dart';
 
 /// Light-hearted facts about the selected period: the most telling ones as
 /// big cards to swipe through, the rest as a list. Each opens what's
@@ -61,17 +62,17 @@ class FunFactsSection extends ConsumerWidget {
 
     return facts.when(
       loading: () => const SizedBox(height: 120, child: Center(child: CircularProgressIndicator())),
-      error: (_, _) => Text('Fun facts aren’t available right now.', style: nunito(14, FontWeight.w600, colors.muted)),
+      error: (_, _) => Text('Fun facts aren’t available right now.', style: uiText(14, FontWeight.w600, colors.muted)),
       data: (list) {
         if (list.isEmpty) {
-          return Text('Fun facts appear once there’s a few days of logging.', style: nunito(14, FontWeight.w600, colors.muted));
+          return Text('Fun facts appear once there’s a few days of logging.', style: uiText(14, FontWeight.w600, colors.muted));
         }
         final big = [for (final k in highlights) ...list.where((f) => f.kind == k)];
         final rest = [for (final f in list) if (!big.contains(f)) f];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Semantics(header: true, child: Text('Fun facts', style: nunito(20, FontWeight.w900, colors.ink))),
+            Semantics(header: true, child: Text('Fun facts', style: uiText(20, FontWeight.w700, colors.ink))),
             const SizedBox(height: 10),
             if (big.isNotEmpty) _Highlights(facts: big, colors: colors),
             if (rest.isNotEmpty) ...[
@@ -179,17 +180,17 @@ class _BigFact extends StatelessWidget {
             children: [
               Icon(FunFactsSection.icons[fact.kind], size: 20, color: tone.ink(context)),
               const SizedBox(width: 8),
-              Expanded(child: Text(fact.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: nunito(14, FontWeight.w800, tone.ink(context)))),
-              Text(label, style: nunito(12, FontWeight.w800, colors.muted)),
+              Expanded(child: Text(fact.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: uiText(14, FontWeight.w600, tone.ink(context)))),
+              Text(label, style: uiText(12, FontWeight.w600, colors.muted)),
             ],
           ),
           const Spacer(),
-          Text(fact.value, maxLines: 2, overflow: TextOverflow.ellipsis, style: nunito(28, FontWeight.w900, colors.ink).copyWith(height: 1.1)),
+          Text(fact.value, maxLines: 2, overflow: TextOverflow.ellipsis, style: uiText(28, FontWeight.w700, colors.ink).copyWith(height: 1.1)),
           const SizedBox(height: 4),
-          Text(fact.detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: nunito(14, FontWeight.w700, colors.muted)),
+          Text(fact.detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: uiText(14, FontWeight.w700, colors.muted)),
           if (fact.details != null) ...[
             const SizedBox(height: 8),
-            Text('See the list ›', style: nunito(13, FontWeight.w800, colors.accent)),
+            Text('See the list ›', style: uiText(13, FontWeight.w600, colors.accent)),
           ],
         ],
       ),
@@ -238,15 +239,15 @@ class _FactRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(fact.title, style: nunito(14, FontWeight.w800, colors.ink)),
-                    Text(fact.detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: nunito(12, FontWeight.w700, colors.muted)),
+                    Text(fact.title, style: uiText(14, FontWeight.w600, colors.ink)),
+                    Text(fact.detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: uiText(12, FontWeight.w700, colors.muted)),
                   ],
                 ),
               ),
               const SizedBox(width: 8),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 130),
-                child: Text(fact.value, textAlign: TextAlign.end, maxLines: 2, overflow: TextOverflow.ellipsis, style: nunito(17, FontWeight.w900, colors.ink)),
+                child: Text(fact.value, textAlign: TextAlign.end, maxLines: 2, overflow: TextOverflow.ellipsis, style: uiText(17, FontWeight.w700, colors.ink)),
               ),
               if (fact.details != null) Icon(Icons.chevron_right, size: 20, color: colors.muted) else const SizedBox(width: 20),
             ],
