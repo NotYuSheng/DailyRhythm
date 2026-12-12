@@ -138,15 +138,21 @@ void main() {
     expect(tester.getTopLeft(find.text('+ McWings')).dx, greaterThan(tester.getTopLeft(find.text('McFillet')).dx));
   });
 
-  testWidgets('Today says how sleep and food are going', (tester) async {
+  testWidgets('Today says how sleep and food are going, in their own tiles', (tester) async {
     final dayBefore = DateTime(today.year, today.month, today.day - 1);
     await db.saveSleepEntry(SleepEntry(date: dayBefore, sleepTime: DateTime(dayBefore.year, dayBefore.month, dayBefore.day, 2)));
     await db.saveSleepEntry(SleepEntry(date: today, wakeUpTime: DateTime(today.year, today.month, today.day, 7)));
     await db.createMealEntry(MealEntry(date: today, time: DateTime(today.year, today.month, today.day, 12), name: 'Fried Chicken'));
     await pump(tester, const TodayScreen());
-    await tester.scrollUntilVisible(find.text('How you’re doing'), 200, scrollable: find.byType(Scrollable).first);
-    expect(find.textContaining('5h last night, well under your'), findsOneWidget);
-    expect(find.textContaining('Heavier food today'), findsOneWidget);
+    final sleep = find.textContaining('5h last night, well under your');
+    await tester.scrollUntilVisible(sleep, 200, scrollable: find.byType(Scrollable).first);
+    expect(sleep, findsOneWidget);
+    final food = find.textContaining('Heavier food today');
+    await tester.scrollUntilVisible(food, 200, scrollable: find.byType(Scrollable).first);
+    // Each under its own tile: sleep's under Sleep, food's under Meals.
+    expect(tester.getTopLeft(sleep).dy, lessThan(tester.getTopLeft(find.text('Meals')).dy));
+    expect(tester.getTopLeft(food).dy, greaterThan(tester.getTopLeft(find.text('Meals')).dy));
+    expect(find.text('Off track'), findsWidgets);
   });
 
   testWidgets('meals on Today can be dragged into another order', (tester) async {
