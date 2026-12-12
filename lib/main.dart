@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
+import 'package:forui/forui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/palette.dart';
 import 'features/exercise/data/providers/effort_scale_provider.dart';
 import 'features/garden/domain/seasonal_plants.dart';
 import 'core/theme/theme_provider.dart';
@@ -57,20 +59,30 @@ class DailyRhythmApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
+    final palette = ref.watch(paletteProvider);
 
     return MaterialApp(
       title: 'DailyRhythm',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
-      darkTheme: AppTheme.darkTheme,
+      theme: AppTheme.of(palette, Brightness.light),
+      darkTheme: AppTheme.of(palette, Brightness.dark),
       themeMode: themeMode,
       onGenerateRoute: AppRouter.generateRoute,
       initialRoute: AppRoutes.home,
       builder: (context, child) {
-        // fl_chart still imports the SDK's material.dart; the bridge passes
-        // our theme to it. Remove once it depends on package:material_ui.
-        // ignore: deprecated_member_use
-        final bridged = MaterialUiCompatibilityBridge(child: child!);
+        final brightness = Theme.of(context).brightness;
+        final bridged = PaletteScope(
+          palette: palette,
+          // Forui's widgets, for the screens being rebuilt with it.
+          child: FTheme(
+            data: palette.forui(brightness),
+            // fl_chart still imports the SDK's material.dart; the bridge
+            // passes our theme to it. Remove once it depends on
+            // package:material_ui.
+            // ignore: deprecated_member_use
+            child: MaterialUiCompatibilityBridge(child: child!),
+          ),
+        );
         if (kIsWeb || defaultTargetPlatform == TargetPlatform.linux) {
           return MobilePreviewWrapper(child: bridged);
         }

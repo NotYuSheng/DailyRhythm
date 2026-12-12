@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/theme/palette.dart';
+
 /// Colours and type for the garden screens: warm pastels on a soft green
 /// ground, rounded Nunito. A dark set keeps the same feel at night.
 class GardenColors {
@@ -70,8 +72,37 @@ class GardenColors {
     onBloom: Color(0xFFFFD3E0),
   );
 
-  static GardenColors of(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark ? dark : light;
+  static final Map<(AppPalette, Brightness), GardenColors> _byPalette = {};
+
+  /// The colours for the chosen palette, so screens not yet rebuilt follow
+  /// it too.
+  static GardenColors of(BuildContext context) {
+    final b = Theme.of(context).brightness;
+    return _byPalette.putIfAbsent((PaletteScope.of(context), b), () => from(PaletteScope.of(context), b));
+  }
+
+  static GardenColors from(AppPalette p, Brightness b) {
+    final base = b == Brightness.dark ? dark : light;
+    final ground = p.ground(b), accent = p.accent(b);
+    final isLight = b == Brightness.light;
+    return GardenColors._(
+      ground: ground,
+      bed: Color.lerp(ground, accent, isLight ? .10 : .14)!,
+      hill: Color.lerp(ground, accent, isLight ? .20 : .24)!,
+      card: p.card(b),
+      ink: isLight ? const Color(0xFF1A1C22) : const Color(0xFFEDEFF3),
+      muted: isLight ? const Color(0xFF5B6170) : const Color(0xFFA7ACB8),
+      leaf: p.accentText(b),
+      // These screens write in the accent too, so in dark mode it is the
+      // lighter text shade, with dark text when it is filled in.
+      accent: isLight ? accent : p.accentText(b),
+      onAccent: isLight ? p.onAccent(b) : (contrast(Colors.white, p.accentText(b)) >= 4.5 ? Colors.white : const Color(0xFF111114)),
+      sun: base.sun,
+      onSun: base.onSun,
+      bloom: base.bloom,
+      onBloom: base.onBloom,
+    );
+  }
 }
 
 /// A colour per kind of entry, for its icon, label and soft tile: sleep

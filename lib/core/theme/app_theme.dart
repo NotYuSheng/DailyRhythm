@@ -1,6 +1,8 @@
 import 'package:flex_color_scheme/flex_color_scheme.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'palette.dart';
+
 /// DailyRhythm - Rhythm-Inspired Theme
 ///
 /// Design Philosophy:
@@ -99,34 +101,21 @@ class AppTheme {
     return isDark ? grey700 : grey300;
   }
 
-  // Brand colors for each brightness. flex_color_scheme derives the rest of
-  // the Material 3 scheme (surfaces, containers, on-colors) from these.
-  // The garden palette (see GardenColors): leaf green, warm pot clay and
-  // bloom pink on a soft green ground, so every screen matches Today.
-  static const FlexSchemeColor _lightColors = FlexSchemeColor(
-    primary: Color(0xFF1F6B45),
-    primaryContainer: Color(0xFFD3EDDD),
-    secondary: Color(0xFF9A4F2E),
-    secondaryContainer: Color(0xFFFBE0D3),
-    tertiary: Color(0xFFB0305C),
-    tertiaryContainer: Color(0xFFFFDDE7),
-    error: red600,
-    errorContainer: red100,
-  );
-
-  static const FlexSchemeColor _darkColors = FlexSchemeColor(
-    primary: Color(0xFF7FD1A3),
-    primaryContainer: Color(0xFF1D3328),
-    secondary: Color(0xFFF2A27E),
-    secondaryContainer: Color(0xFF4A2C1E),
-    tertiary: Color(0xFFFF9EB5),
-    tertiaryContainer: Color(0xFF4A2231),
-    error: red400,
-    errorContainer: red600,
-  );
-
-  static const _groundLight = Color(0xFFEAF6EE);
-  static const _groundDark = Color(0xFF13201A);
+  // flex_color_scheme derives the rest of the Material 3 scheme (surfaces,
+  // containers, on-colors) from the palette's accent and page colour.
+  static FlexSchemeColor _colors(AppPalette p, Brightness b) {
+    final light = b == Brightness.light;
+    return FlexSchemeColor(
+      primary: p.accent(b),
+      primaryContainer: Color.lerp(p.card(b), p.accent(b), light ? .14 : .22)!,
+      secondary: light ? const Color(0xFF9A4F2E) : const Color(0xFFF2A27E),
+      secondaryContainer: light ? const Color(0xFFFBE0D3) : const Color(0xFF4A2C1E),
+      tertiary: light ? const Color(0xFFB0305C) : const Color(0xFFFF9EB5),
+      tertiaryContainer: light ? const Color(0xFFFFDDE7) : const Color(0xFF4A2231),
+      error: light ? red600 : red400,
+      errorContainer: light ? red100 : red600,
+    );
+  }
 
   static const FlexSubThemesData _subThemes = FlexSubThemesData(
     interactionEffects: true,
@@ -155,24 +144,36 @@ class AppTheme {
     navigationBarMutedUnselectedIcon: true,
   );
 
-  // Built once: FlexThemeData derives every sub-theme.
-  static final ThemeData lightTheme = FlexThemeData.light(
-        colors: _lightColors,
-        surfaceMode: FlexSurfaceMode.levelSurfacesLowScaffold,
-        blendLevel: 2,
-        scaffoldBackground: _groundLight,
-        appBarBackground: _groundLight,
-        fontFamily: 'Nunito',
-        subThemesData: _subThemes,
-      );
+  static final Map<(AppPalette, Brightness), ThemeData> _built = {};
 
-  static final ThemeData darkTheme = FlexThemeData.dark(
-        colors: _darkColors,
-        surfaceMode: FlexSurfaceMode.levelSurfacesLowScaffold,
-        blendLevel: 8,
-        scaffoldBackground: _groundDark,
-        appBarBackground: _groundDark,
-        fontFamily: 'Nunito',
-        subThemesData: _subThemes,
-      );
+  /// The Material theme for [palette] in [brightness]; built once each.
+  static ThemeData of(AppPalette palette, Brightness brightness) => _built.putIfAbsent((palette, brightness), () {
+        final colors = _colors(palette, brightness);
+        final ground = palette.ground(brightness);
+        return brightness == Brightness.light
+            ? FlexThemeData.light(
+                colors: colors,
+                surfaceMode: FlexSurfaceMode.levelSurfacesLowScaffold,
+                blendLevel: 2,
+                scaffoldBackground: ground,
+                onPrimary: palette.onAccent(brightness),
+                appBarBackground: ground,
+                fontFamily: 'Nunito',
+                subThemesData: _subThemes,
+              )
+            : FlexThemeData.dark(
+                colors: colors,
+                surfaceMode: FlexSurfaceMode.levelSurfacesLowScaffold,
+                blendLevel: 8,
+                scaffoldBackground: ground,
+                onPrimary: palette.onAccent(brightness),
+                appBarBackground: ground,
+                fontFamily: 'Nunito',
+                subThemesData: _subThemes,
+              );
+      });
+
+  /// The default palette, for tests and previews.
+  static ThemeData get lightTheme => of(AppPalette.fallback, Brightness.light);
+  static ThemeData get darkTheme => of(AppPalette.fallback, Brightness.dark);
 }

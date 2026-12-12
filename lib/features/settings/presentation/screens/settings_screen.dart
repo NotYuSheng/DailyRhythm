@@ -11,6 +11,7 @@ import '../../../exercise/domain/effort.dart';
 import '../../../metrics/presentation/widgets/weekly_guide_section.dart';
 import '../../../../core/app_version.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/palette.dart';
 import '../../../../core/theme/theme_provider.dart';
 import '../../../../shared/services/export/export_service.dart';
 import '../../../../shared/providers/common_providers.dart';
@@ -178,6 +179,26 @@ class SettingsScreen extends ConsumerWidget {
                           const Padding(
                             padding: EdgeInsets.only(top: 6),
                             child: Text('Light from 7am, dark from 7pm'),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.palette_outlined),
+                  title: const Text('Colour'),
+                  subtitle: Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Wrap(
+                      spacing: 4,
+                      runSpacing: 8,
+                      children: [
+                        for (final p in AppPalette.values)
+                          _Swatch(
+                            palette: p,
+                            selected: ref.watch(paletteProvider) == p,
+                            onTap: () => ref.read(paletteProvider.notifier).set(p),
                           ),
                       ],
                     ),
@@ -514,5 +535,53 @@ class SettingsScreen extends ConsumerWidget {
         );
       }
     }
+  }
+}
+
+/// A colour theme to pick: its accent as a round swatch, ticked when chosen.
+class _Swatch extends StatelessWidget {
+  const _Swatch({required this.palette, required this.selected, required this.onTap});
+
+  final AppPalette palette;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final brightness = Theme.of(context).brightness;
+    final accent = palette.accent(brightness);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '${palette.label} colour',
+      excludeSemantics: true,
+      child: InkResponse(
+        onTap: onTap,
+        radius: 30,
+        child: SizedBox(
+          width: 60,
+          child: Column(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: accent,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: selected ? Theme.of(context).colorScheme.onSurface : Colors.transparent,
+                    width: 2.5,
+                    strokeAlign: BorderSide.strokeAlignOutside,
+                  ),
+                ),
+                child: selected ? Icon(Icons.check, size: 20, color: palette.onAccent(brightness)) : null,
+              ),
+              const SizedBox(height: 4),
+              Text(palette.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelSmall),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
