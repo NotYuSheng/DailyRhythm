@@ -194,6 +194,54 @@ final calorieReportProvider = FutureProvider.autoDispose.family<LevelReport, (Da
   );
 });
 
+/// What was spent on food each day with a priced meal (SGD lines only;
+/// sides with their own price count, ones that came with the meal don't).
+Future<Map<DateTime, double>> dailyFoodSpend(DatabaseService db, DateTime start, DateTime end) async {
+  final spend = <DateTime, double>{};
+  for (final m in await db.getMealEntriesInRange(start, end)) {
+    if (m.price != null && m.currency == 'SGD') spend[dayOf(m.date)] = (spend[dayOf(m.date)] ?? 0) + m.price!;
+  }
+  return spend;
+}
+
+/// Food spending levels: under \$5, \$5–10, \$10–20, \$20–35, \$35+.
+const foodSpendLevels = ['Under \$5', '\$5–10', '\$10–20', '\$20–35', '\$35+'];
+const foodSpendColors = [0xFFE6F4EC, 0xFFB9DEC7, 0xFFF6C063, 0xFFE59A2F, 0xFFB86E12];
+
+int foodSpendBand(double v) => switch (v) {
+      < 5 => 0,
+      < 10 => 1,
+      < 20 => 2,
+      < 35 => 3,
+      _ => 4,
+    };
+
+/// Each day's food spending in [range], for the daily bars.
+final dailyFoodSpendProvider = FutureProvider.autoDispose.family<(DateTime, DateTime, Map<DateTime, double>), DateRange>((ref, range) async {
+  final db = ref.watch(databaseProvider);
+  final (start, end) = await _span(db, range);
+  return (start, end, await dailyFoodSpend(db, start, end));
+});
+
+/// Days with priced food, by how much was spent, against the period before.
+final foodSpendReportProvider = FutureProvider.autoDispose.family<LevelReport, DateRange>((ref, range) async {
+  final db = ref.watch(databaseProvider);
+  final (start, end) = await _span(db, range);
+  final now = await dailyFoodSpend(db, start, end);
+  final before = previousPeriod(range);
+  final previous = before == null ? null : await dailyFoodSpend(db, dayOf(before.start), dayOf(before.end));
+  Map<DateTime, int> levels(Map<DateTime, double> v) => {for (final e in v.entries) e.key: foodSpendBand(e.value)};
+  return LevelReport.from(
+    levels(now),
+    days: daysBetween(start, end) + 1,
+    values: now,
+    previous: previous == null ? null : levels(previous),
+    previousDays: before == null ? null : daysBetween(dayOf(before.start), dayOf(before.end)) + 1,
+    previousValues: previous,
+    hadPrevious: previous != null && previous.isNotEmpty,
+  );
+});
+
 /// How healthy each day's meals were (1–5, here 0–4), with the score as
 /// the value for averages.
 final healthReportProvider = FutureProvider.autoDispose.family<LevelReport, DateRange>((ref, range) async {

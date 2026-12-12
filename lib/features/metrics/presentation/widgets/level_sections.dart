@@ -58,16 +58,47 @@ class FoodSection extends ConsumerStatefulWidget {
 
 class _FoodSectionState extends ConsumerState<FoodSection> {
   static final _number = NumberFormat.decimalPattern();
-  var _health = false;
+  /// 0 calories, 1 health, 2 spending.
+  var _chosen = 0;
+  static final _money = NumberFormat.simpleCurrency(name: 'SGD', decimalDigits: 0);
 
   @override
   Widget build(BuildContext context) {
     final range = widget.range;
     String k(double v) => _number.format(v.round());
-    void choose(int i) => setState(() => _health = i == 1);
-    const choices = ['Calories', 'Health'];
+    void choose(int i) => setState(() => _chosen = i);
+    const choices = ['Calories', 'Health', 'Spending'];
+    String money(double v) => _money.format(v).replaceFirst('SGD', '\$');
 
-    if (_health) {
+    if (_chosen == 2) {
+      return LevelCard(
+        title: 'Food',
+        subtitle: 'What you spent on food each day',
+        empty: 'Add prices to meals to see your food spending.',
+        report: ref.watch(foodSpendReportProvider(range)),
+        levels: foodSpendLevels,
+        palette: foodSpendColors,
+        stats: (r) => [
+          (money(r.average!), 'a day'),
+          (money(r.average! * r.counted), 'in all'),
+          ('${r.counted}', 'of ${r.days} ${r.days == 1 ? 'day' : 'days'}'),
+        ],
+        change: (r) => switch ((r.average, r.previousAverage)) {
+          (final now?, final was?) when (now - was).abs() >= 1 =>
+            '${money(now)} a day, ${now > was ? 'up' : 'down'} from ${money(was)} ${previousWord(range)}',
+          (final now?, _?) => 'About ${money(now)} a day, as ${previousWord(range)}',
+          _ => null,
+        },
+        extra: _DailySpend(range: range, money: money),
+        note: 'Only meals with a price count. A side that came with its meal adds nothing; an add-on with its own price does.',
+        weekdayNoun: 'spending',
+        choices: choices,
+        chosen: 2,
+        onChoose: choose,
+      );
+    }
+
+    if (_chosen == 1) {
       return LevelCard(
         title: 'Food',
         subtitle: 'How healthy each day’s meals were, from 1 to 5',
@@ -202,10 +233,14 @@ class LevelCard extends StatelessWidget {
     required this.change,
     required this.weekdayNoun,
     this.note,
+    this.extra,
     this.choices = const [],
     this.chosen = 0,
     this.onChoose,
   });
+
+  /// Shown under the numbers, such as each day's spending.
+  final Widget? extra;
 
   final String title;
   final String subtitle;
@@ -277,6 +312,7 @@ class LevelCard extends StatelessWidget {
       children: [
         Row(children: [for (final (value, label) in stats(r)) _Stat(value: value, label: label, colors: colors)]),
         const SizedBox(height: 14),
+        if (extra case final extra?) ...[extra, const SizedBox(height: 16)],
         // Every counted day, lowest level to highest.
         Semantics(
           label: [for (var i = 0; i < 5; i++) if (r.byLevel[i] > 0) '${levels[i]} ${r.byLevel[i]}'].join(', '),
@@ -403,6 +439,78 @@ class _Stat extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Each day's food spending as bars, coloured by level; weeks once the
+/// period is longer than two months. A day without priced food is a gap.
+class _DailySpend extends ConsumerWidget {
+  const _DailySpend({required this.range, required this.money});
+
+  final DateRange range;
+  final String Function(double) money;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = GardenColors.of(context);
+    final data = ref.watch(dailyFoodSpendProvider(range)).value;
+    if (data == null) return const SizedBox(height: 110);
+    final (start, end, spend) = data;
+    final days = end.difference(start).inDays + 1;
+    final weekly = days > 62;
+    // Each bar: its first day and the total (null for nothing priced).
+    final bars = <(DateTime, double?)>[];
+    for (var d = start; !d.isAfter(end); d = DateTime(d.year, d.month, d.day + (weekly ? 7 : 1))) {
+      double? total;
+      for (var i = 0; i < (weekly ? 7 : 1); i++) {
+        final day = DateTime(d.year, d.month, d.day + i);
+        if (day.isAfter(end)) break;
+        if (spend[day] case final v?) total = (total ?? 0) + v;
+      }
+      bars.add((d, total));
+    }
+    final most = bars.fold(0.0, (m, b) => (b.$2 ?? 0) > m ? b.$2! : m);
+    final top = bars.where((b) => b.$2 == most && most > 0).firstOrNull;
+    final label = DateFormat(weekly ? 'd MMM' : 'EEE d MMM');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(weekly ? 'Each week' : 'Each day', style: nunito(14, FontWeight.w800, colors.ink)),
+        const SizedBox(height: 8),
+        Semantics(
+          label: [for (final (d, v) in bars) if (v != null) '${label.format(d)}: ${money(v)}'].join(', '),
+          excludeSemantics: true,
+          child: SizedBox(
+            height: 90,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (final (d, v) in bars)
+                  Expanded(
+                    child: Tooltip(
+                      message: v == null ? '${label.format(d)}: nothing priced' : '${label.format(d)}: ${money(v)}',
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: bars.length > 40 ? 0.5 : 1.5),
+                        child: Container(
+                          height: v == null || most == 0 ? 2 : 4 + 86 * v / most,
+                          decoration: BoxDecoration(
+                            color: v == null ? colors.muted.withValues(alpha: 0.2) : Color(foodSpendColors[foodSpendBand(weekly ? v / 7 : v)]),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (top != null) ...[
+          const SizedBox(height: 6),
+          Text('Most on ${label.format(top.$1)}: ${money(top.$2!)}', style: nunito(12, FontWeight.w700, colors.muted)),
+        ],
+      ],
     );
   }
 }

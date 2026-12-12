@@ -25,6 +25,8 @@ void main() {
         calorieReportProvider.overrideWith((ref, r) async => report),
         healthReportProvider.overrideWith((ref, r) async => report),
         ratingReportProvider.overrideWith((ref, r) async => report),
+        foodSpendReportProvider.overrideWith((ref, r) async => report),
+        dailyFoodSpendProvider.overrideWith((ref, r) async => (DateTime(2026, 11, 1), DateTime(2026, 11, 9), {DateTime(2026, 11, 2): 12.5, DateTime(2026, 11, 6): 31.0, DateTime(2026, 11, 7): 8.0})),
       ],
       child: MaterialApp(home: Scaffold(body: SingleChildScrollView(padding: const EdgeInsets.all(16), child: RepaintBoundary(key: key, child: days ? HowDaysWentSection(range: range) : calories ? FoodSection(range: range) : EffortSection(range: range))))),
     ));
@@ -75,6 +77,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('3.2/5'), findsOneWidget);
     expect(find.text('Averaged 3.2/5, up from 2.9 last month'), findsOneWidget);
+  });
+
+  testWidgets('food switches to spending: a day on average, in all, and each day as a bar', (tester) async {
+    await pump(
+      tester,
+      const LevelReport(byLevel: [0, 1, 1, 1, 0], days: 9, byWeekday: [[0, 1, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 1, 0], [0, 0, 1, 0, 0], [0, 0, 0, 0, 0]], average: 17.17, previousAverage: 14, perWeek: 2.3, previousPerWeek: 3),
+      calories: true,
+    );
+    await tester.tap(find.text('Spending'));
+    await tester.pumpAndSettle();
+    expect(find.text('\$17'), findsOneWidget);
+    expect(find.text('\$52'), findsOneWidget, reason: 'three days at \$17.17');
+    expect(find.text('\$17 a day, up from \$14 last month'), findsOneWidget);
+    expect(find.text('Each day'), findsOneWidget);
+    expect(find.text('Most on Fri 6 Nov: \$31'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('how days went shows mood, and energy against a usual day', (tester) async {

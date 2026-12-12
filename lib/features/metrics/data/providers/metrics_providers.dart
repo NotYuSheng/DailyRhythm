@@ -70,6 +70,8 @@ void invalidateMetrics(WidgetRef ref) {
     effortReportProvider,
     calorieReportProvider,
     healthReportProvider,
+    foodSpendReportProvider,
+    dailyFoodSpendProvider,
     ratingReportProvider,
     firstLoggedDayProvider,
     periodOverviewProvider,
