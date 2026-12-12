@@ -34,8 +34,38 @@ class Effort {
   /// The scale levels are read on; set from Settings at start-up.
   static EffortScale scale = EffortScale.standard;
 
-  /// How hard an exercise felt, 1–10 (Borg CR10): the words shown for it.
-  static const felt = {3: 'Easy', 5: 'Moderate', 7: 'Hard', 9: 'Very hard', 10: 'All out'};
+  /// How hard something felt, 1–10 (Borg CR10), in a word; null when
+  /// not said.
+  static String? word(int? rpe) => switch (rpe) {
+        null => null,
+        <= 2 => 'Very easy',
+        <= 4 => 'Easy',
+        <= 6 => 'Moderate',
+        <= 8 => 'Hard',
+        9 => 'Very hard',
+        _ => 'All out',
+      };
+
+  /// What each level feels like in the body, by the talk test: steadier
+  /// day to day than a word alone.
+  static String bodyCue(int rpe) => switch (rpe) {
+        <= 2 => 'Could chat all day',
+        <= 4 => 'Talking in full sentences',
+        <= 6 => 'Talking, in shorter sentences',
+        <= 8 => 'Only a few words at a time',
+        9 => 'Barely a word',
+        _ => 'Couldn’t go on',
+      };
+
+  /// What each level feels like for the mind, for learning.
+  static String mindCue(int rpe) => switch (rpe) {
+        <= 2 => 'Took no effort',
+        <= 4 => 'Easy going',
+        <= 6 => 'Took steady focus',
+        <= 8 => 'A real stretch',
+        9 => 'Barely kept up',
+        _ => 'Completely drained',
+      };
 
   /// How an entry's points change with how it felt: moderate (5) leaves
   /// them, easy halves them, all out doubles them. Not said: unchanged.

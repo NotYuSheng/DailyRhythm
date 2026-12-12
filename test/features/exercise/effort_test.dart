@@ -58,4 +58,12 @@ void main() {
     Effort.scale = EffortScale.gentle;
     expect(Effort.levelFor(7.5), 4, reason: 'and at 7 when starting out');
   });
+
+  test('every level from 1 to 10 has a word and what it feels like', () {
+    expect([for (var r = 1; r <= 10; r++) Effort.word(r)],
+        ['Very easy', 'Very easy', 'Easy', 'Easy', 'Moderate', 'Moderate', 'Hard', 'Hard', 'Very hard', 'All out']);
+    expect(Effort.word(null), isNull);
+    expect(Effort.bodyCue(7), 'Only a few words at a time');
+    expect(Effort.mindCue(5), 'Took steady focus');
+  });
 }
