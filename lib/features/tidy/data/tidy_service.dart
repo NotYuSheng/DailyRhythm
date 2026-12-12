@@ -184,27 +184,48 @@ class TidyService {
 
   /// Asks the AI about the foods' names (only the names are sent): meal or
   /// snack, two foods in one, and brand.
-  Future<List<TidyFix>> askAi(AiClient ai, DateTime start, DateTime end, {TidyProgress? progress}) async {
+  Future<List<TidyFix>> askAi(AiClient ai, DateTime start, DateTime end, {TidyProgress? progress, void Function(String line)? log, bool Function()? stopped}) async {
     final meals = [for (final m in await _meals(start, end)) if (!m.isSide) m];
     final hasSides = {for (final m in await _meals(start, end)) ?m.sideOf};
     final names = {for (final m in meals) m.name}.toList();
     final foods = {for (final f in await CatalogRepository(_db).searchFoods('', limit: 1 << 20)) f.name.toLowerCase(): f};
     final answers = <String, Map<String, dynamic>>{};
     const size = 20;
+    log?.call('${names.length} different foods to ask about, $size at a time.');
     for (var i = 0; i < names.length; i += size) {
+      if (stopped?.call() ?? false) {
+        log?.call('Stopped after $i foods. Keeping what came back.');
+        break;
+      }
       final batch = names.sublist(i, math.min(i + size, names.length));
+      final range = 'Foods ${i + 1}–${i + batch.length}';
       progress?.call(i, names.length);
+      log?.call('$range: asking…');
+      final watch = Stopwatch()..start();
       try {
         final reply = await ai.complete(system: _prompt, user: batch.join('\n'), quick: true);
+        final secs = (watch.elapsedMilliseconds / 1000).toStringAsFixed(1);
         final match = RegExp(r'\[.*\]', dotAll: true).firstMatch(reply);
         final list = match == null ? null : jsonDecode(match.group(0)!);
         if (list is List && list.length == batch.length) {
+          final notes = <String>[];
           for (final (j, a) in list.indexed) {
-            if (a is Map<String, dynamic>) answers[batch[j]] = a;
+            if (a is! Map<String, dynamic>) continue;
+            answers[batch[j]] = a;
+            if (_describe(batch[j], a) case final note?) notes.add(note);
           }
+          log?.call('$range: answered in $secs s, ${notes.isEmpty ? 'nothing to change' : '${notes.length} to look at'}.');
+          for (final n in notes) {
+            log?.call('  $n');
+          }
+        } else {
+          log?.call('$range: the reply didn’t match the list ($secs s); skipped.');
         }
       } on FormatException {
-        // A garbled reply skips its batch.
+        log?.call('$range: the reply wasn’t readable; skipped.');
+      } catch (e) {
+        log?.call('$range: failed: ${e.toString().split('\n').first}');
+        rethrow;
       }
     }
     progress?.call(names.length, names.length);
@@ -228,6 +249,19 @@ class TidyService {
       }
     }
     return [for (final f in fixes) if (!skip.contains(f.key)) f];
+  }
+
+  /// What an answer suggests for [name], in a line, or null for nothing.
+  static String? _describe(String name, Map<String, dynamic> a) {
+    final parts = [for (final p in (a['parts'] as List?) ?? const []) if (p is String && p.trim().isNotEmpty) p.trim()];
+    final kind = a['kind'];
+    final brand = a['brand'];
+    final bits = [
+      if (kind == MealKind.snack || kind == MealKind.drink) 'a $kind',
+      if (parts.length > 1) parts.join(' + '),
+      if (brand is String && brand.trim().isNotEmpty) brand.trim(),
+    ];
+    return bits.isEmpty ? null : '$name → ${bits.join(', ')}';
   }
 
   static const _prompt =
