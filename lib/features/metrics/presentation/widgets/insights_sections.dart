@@ -235,3 +235,281 @@ class _BetterDaysSectionState extends ConsumerState<BetterDaysSection> {
     );
   }
 }
+
+/// A row with an icon, a title and a line under it.
+class _Fact extends StatelessWidget {
+  const _Fact(this.icon, this.tone, this.title, this.text);
+
+  final IconData icon;
+  final DayTone tone;
+  final String title;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = GardenColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          UiIconTile(icon, color: tone.ink(context), tint: tone.tint(context), size: 32),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: uiText(14, FontWeight.w600, colors.ink)),
+                Text(text, style: uiText(13, FontWeight.w400, colors.muted)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+const _weekdayNames = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays'];
+
+String _pace(double secondsPerKm) {
+  final s = secondsPerKm.round();
+  return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}/km';
+}
+
+String _days(int n) => n == 1 ? '1 day' : '$n days';
+String _money(double v) => '\$${v.toStringAsFixed(v >= 100 ? 0 : 2)}';
+String _clock(double minutesAfterMidnight) {
+  final m = minutesAfterMidnight.round() % (24 * 60);
+  return '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
+}
+
+/// Exercise: how steady, runs, recovery, and what goes with exercising.
+class MoveInsightsSection extends ConsumerWidget {
+  const MoveInsightsSection({super.key, required this.range});
+
+  final DateRange range;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = GardenColors.of(context);
+    final m = ref.watch(moveInsightsProvider(range)).value;
+    if (m == null || m.exerciseDays == 0) return const SizedBox.shrink();
+    final skipped = [
+      for (final (i, n) in m.byWeekday.indexed)
+        if (n == m.byWeekday.reduce((a, b) => a < b ? a : b)) _weekdayNames[i],
+    ];
+    final paceTrend = m.earlyPace != null && m.latePace != null && (m.latePace! - m.earlyPace!).abs() >= 5
+        ? '${(m.earlyPace! - m.latePace!).abs().round()}s a km ${m.latePace! < m.earlyPace! ? 'faster' : 'slower'} in the later half of your runs (${_pace(m.earlyPace!)} → ${_pace(m.latePace!)})'
+        : 'Over runs with both time and distance';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GardenSection(
+          title: 'How steady',
+          colors: colors,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Fact(Icons.local_fire_department_outlined, DayTone.move, 'Longest streak', '${_days(m.longestStreak)} in a row'),
+              _Fact(Icons.hourglass_empty, DayTone.move, 'Longest break', '${_days(m.longestGap)} without exercise'),
+              if (skipped.length <= 2) _Fact(Icons.event_busy_outlined, DayTone.move, 'Quietest', skipped.join(' and ')),
+            ],
+          ),
+        ),
+        if (m.runs > 0) ...[
+          const SizedBox(height: 14),
+          GardenSection(
+            title: 'Runs',
+            colors: colors,
+            child: Column(
+              children: [
+                _Fact(Icons.directions_run, DayTone.move, '${m.runs} ${m.runs == 1 ? 'run' : 'runs'}, ${m.runKm.toStringAsFixed(1)} km',
+                    'Longest ${m.longestRunKm!.toStringAsFixed(1)} km'),
+                if (m.fastestPace != null) _Fact(Icons.speed, DayTone.move, 'Fastest ${_pace(m.fastestPace!)}', paceTrend),
+              ],
+            ),
+          ),
+        ],
+        if (m.recovery.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          GardenSection(
+            title: 'Recovery',
+            subtitle: 'From your watch, the day after a hard session against other days',
+            colors: colors,
+            child: AssociationList(found: m.recovery, unit: 'days', empty: ''),
+          ),
+        ],
+        const SizedBox(height: 14),
+        GardenSection(
+          title: 'What goes with exercising',
+          subtitle: 'How often you exercised on days with each thing. Goes together, not necessarily causes',
+          colors: colors,
+          child: AssociationList(found: m.links, unit: 'days', empty: 'Nothing stands out yet. A longer period shows more.'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Food: when you eat, where from, drinks, and what goes with healthier days.
+class FoodInsightsSection extends ConsumerWidget {
+  const FoodInsightsSection({super.key, required this.range});
+
+  final DateRange range;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = GardenColors.of(context);
+    final f = ref.watch(foodInsightsProvider(range)).value;
+    if (f == null) return const SizedBox.shrink();
+    String perWeek(int n) => (n / f.weeks).toStringAsFixed(n / f.weeks < 10 ? 1 : 0);
+    final drinkDays = [
+      for (final (i, n) in f.alcoholByWeekday.indexed)
+        if (n > 0 && n >= f.alcoholByWeekday.reduce((a, b) => a > b ? a : b)) _weekdayNames[i],
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (f.timedDays >= 4)
+          GardenSection(
+            title: 'When you eat',
+            subtitle: 'On ${f.timedDays} days with meal times',
+            colors: colors,
+            child: Column(
+              children: [
+                _Fact(Icons.wb_sunny_outlined, DayTone.food, 'First meal around ${_clock(f.firstMeal!)}',
+                    f.noBreakfastDays == 0 ? 'Every day before 11:00' : 'Nothing before 11:00 on ${_days(f.noBreakfastDays)}'),
+                _Fact(Icons.nights_stay_outlined, DayTone.food, 'Last meal around ${_clock(f.lastMeal!)}',
+                    f.lateDays == 0 ? 'Never from 22:00' : 'From 22:00 on ${_days(f.lateDays)}'),
+                if (f.mealsPerDay != null) _Fact(Icons.restaurant, DayTone.food, '${f.mealsPerDay!.toStringAsFixed(1)} meals a day', 'Snacks and drinks not counted'),
+              ],
+            ),
+          ),
+        if (f.sources.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          GardenSection(
+            title: 'Where your meals come from',
+            subtitle: 'How healthy and how much, on average',
+            colors: colors,
+            child: Column(
+              children: [
+                for (final s in f.sources.take(6))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(s.label, style: uiText(14, FontWeight.w600, colors.ink))),
+                        Text('${s.meals}', style: uiText(13, FontWeight.w600, colors.ink)),
+                        SizedBox(width: 64, child: Text(s.health == null ? '–' : '${s.health!.toStringAsFixed(1)}/5', textAlign: TextAlign.end, style: uiText(13, FontWeight.w400, colors.muted))),
+                        SizedBox(width: 64, child: Text(s.price == null ? '–' : _money(s.price!), textAlign: TextAlign.end, style: uiText(13, FontWeight.w400, colors.muted))),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        if (f.sugary + f.caffeine + f.alcohol > 0) ...[
+          const SizedBox(height: 14),
+          GardenSection(
+            title: 'Drinks',
+            subtitle: 'A week, on average',
+            colors: colors,
+            child: Column(
+              children: [
+                if (f.caffeine > 0) _Fact(Icons.coffee_outlined, DayTone.food, '${perWeek(f.caffeine)} with caffeine', 'Kopi, teh, coffee, cola and the like'),
+                if (f.sugary > 0) _Fact(Icons.local_drink_outlined, DayTone.food, '${perWeek(f.sugary)} sweet', 'Bubble tea, juice, soft drinks; kosong and zero left out'),
+                if (f.alcohol > 0)
+                  _Fact(Icons.sports_bar_outlined, DayTone.food, '${perWeek(f.alcohol)} with alcohol', drinkDays.isEmpty || drinkDays.length > 2 ? 'Spread across the week' : 'Mostly on ${drinkDays.join(' and ')}'),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        GardenSection(
+          title: 'What goes with healthier days',
+          subtitle: 'How healthy the day’s food was, 1–5, on days with each thing. Goes together, not necessarily causes',
+          colors: colors,
+          child: AssociationList(found: f.links, unit: 'days', empty: 'Nothing stands out yet. A longer period shows more.'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Money: where food money goes, prices going up, cabs, and spending more.
+class MoneyInsightsSection extends ConsumerWidget {
+  const MoneyInsightsSection({super.key, required this.range});
+
+  final DateRange range;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = GardenColors.of(context);
+    final m = ref.watch(moneyInsightsProvider(range)).value;
+    if (m == null) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (m.habits.isNotEmpty)
+          GardenSection(
+            title: 'Where food money goes',
+            subtitle: 'What cost the most over the period, a price times how often',
+            colors: colors,
+            child: Column(
+              children: [
+                for (final h in m.habits)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(h.name, style: uiText(14, FontWeight.w600, colors.ink), overflow: TextOverflow.ellipsis)),
+                        Text('${h.times}×', style: uiText(13, FontWeight.w400, colors.muted)),
+                        SizedBox(width: 72, child: Text(_money(h.total), textAlign: TextAlign.end, style: uiText(14, FontWeight.w600, colors.ink))),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        if (m.priceUps.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          GardenSection(
+            title: 'Costing more',
+            subtitle: 'The same food, earlier against later in the period',
+            colors: colors,
+            child: Column(
+              children: [
+                for (final p in m.priceUps)
+                  _Fact(Icons.trending_up, DayTone.gift, p.name, '${_money(p.was)} → ${_money(p.now)}, ${((p.now / p.was - 1) * 100).round()}% more'),
+              ],
+            ),
+          ),
+        ],
+        if (m.cabRides > 0) ...[
+          const SizedBox(height: 14),
+          GardenSection(
+            title: 'Cabs',
+            colors: colors,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _Fact(Icons.local_taxi_outlined, DayTone.ride, '${m.cabRides} ${m.cabRides == 1 ? 'ride' : 'rides'}, ${_money(m.cabSpend)}',
+                    '${m.cabWeekday} on work days, ${m.cabWeekend} at weekends${m.cabApps.length > 1 ? ' · ${m.cabApps.entries.map((e) => '${e.key} ${e.value}').join(', ')}' : ''}'),
+                if (m.cabLinks.isNotEmpty) AssociationList(found: m.cabLinks, unit: 'days', empty: ''),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        GardenSection(
+          title: 'What goes with spending more',
+          subtitle: 'Food spending on days with each thing. Goes together, not necessarily causes',
+          colors: colors,
+          child: AssociationList(found: m.spendLinks, unit: 'days', empty: 'Nothing stands out yet. A longer period shows more.'),
+        ),
+      ],
+    );
+  }
+}

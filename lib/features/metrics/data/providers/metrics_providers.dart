@@ -64,6 +64,23 @@ final dayInsightsProvider = FutureProvider.autoDispose.family<DayInsights, DateR
   return InsightsService(ref.watch(databaseProvider)).day(range, sleepRange: PersonalRanges.sleepFor(profile.ageIn(DateTime.now())));
 });
 
+Future<ValueRange> _sleepRange(Ref ref) async => PersonalRanges.sleepFor((await ref.watch(profileProvider.future)).ageIn(DateTime.now()));
+
+/// Exercise: steadiness, runs, recovery and what goes with exercising.
+final moveInsightsProvider = FutureProvider.autoDispose.family<MoveInsights, DateRange>(
+  (ref, range) async => InsightsService(ref.watch(databaseProvider)).move(range, sleepRange: await _sleepRange(ref)),
+);
+
+/// Food: rhythm, where meals come from, drinks and healthier days.
+final foodInsightsProvider = FutureProvider.autoDispose.family<FoodInsights, DateRange>(
+  (ref, range) async => InsightsService(ref.watch(databaseProvider)).food(range, sleepRange: await _sleepRange(ref)),
+);
+
+/// Money: food habits and prices, cabs, and spending more.
+final moneyInsightsProvider = FutureProvider.autoDispose.family<MoneyInsights, DateRange>(
+  (ref, range) async => InsightsService(ref.watch(databaseProvider)).money(range, sleepRange: await _sleepRange(ref)),
+);
+
 final firstLoggedDayProvider = FutureProvider.autoDispose<DateTime?>((ref) {
   return ref.watch(databaseProvider).firstLoggedDay();
 });
@@ -99,6 +116,9 @@ void invalidateMetrics(WidgetRef ref) {
     glanceProvider,
     sleepInsightsProvider,
     dayInsightsProvider,
+    moveInsightsProvider,
+    foodInsightsProvider,
+    moneyInsightsProvider,
     periodOverviewProvider,
     weightsProvider,
     weeklyGuideProvider,

@@ -1,3 +1,4 @@
+import 'package:daily_rhythm/features/exercise/data/models/exercise_entry.dart';
 import 'package:daily_rhythm/features/meals/data/models/meal_entry.dart';
 import 'package:daily_rhythm/features/metrics/data/models/metric_data.dart';
 import 'package:daily_rhythm/features/metrics/data/services/insights_service.dart';
@@ -58,5 +59,33 @@ void main() {
 
   test('clock times either side of midnight average together', () {
     expect(clockOf((minutesAfterNoon(DateTime(2026, 1, 1, 23, 30)) + minutesAfterNoon(DateTime(2026, 1, 2, 0, 30))) / 2), '00:00');
+  });
+
+  test('move, food and money: streaks, meal times, price rises', () async {
+    final db = await openTestDatabase();
+    // November 2026: exercise on the 1st–5th and from the 20th; breakfast
+    // at 08:00, dinner at 19:00; laksa goes from \$5 to \$6.
+    for (var d = 1; d <= 30; d++) {
+      final day = DateTime(2026, 11, d);
+      if (d <= 5 || d >= 20) {
+        await db.createExerciseEntry(ExerciseEntry(date: day, timestamp: day.add(const Duration(hours: 7)), type: ExerciseType.run, distance: 5, duration: const Duration(minutes: 30), exerciseName: 'Run'));
+      }
+      await db.createMealEntry(MealEntry(date: day, time: day.add(const Duration(hours: 8)), name: 'Kaya toast', price: 3));
+      await db.createMealEntry(MealEntry(date: day, time: day.add(const Duration(hours: 19)), name: 'Laksa', price: d <= 15 ? 5 : 6));
+    }
+    final range = DateRange(start: DateTime(2026, 11, 1), end: DateTime(2026, 11, 30), label: 'November 2026');
+    final service = InsightsService(db);
+
+    final move = await service.move(range, sleepRange: range7to9);
+    expect((move.exerciseDays, move.longestStreak, move.longestGap), (16, 11, 14));
+    expect((move.runs, move.runKm, move.fastestPace), (16, 80.0, 360.0));
+
+    final food = await service.food(range, sleepRange: range7to9);
+    expect((food.firstMeal, food.lastMeal, food.noBreakfastDays, food.lateDays), (8 * 60.0, 19 * 60.0, 0, 0));
+    expect(food.mealsPerDay, 2.0);
+
+    final money = await service.money(range, sleepRange: range7to9);
+    expect(money.habits.first.name, 'Laksa');
+    expect(money.priceUps.single, (name: 'Laksa', was: 5.0, now: 6.0));
   });
 }
