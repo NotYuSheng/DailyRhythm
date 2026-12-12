@@ -277,7 +277,7 @@ class ExportService {
           [c.date.toIso8601String(), c.energy ?? '', c.stress ?? '', c.focus ?? '', c.plantOverride ?? ''],
       ],
       'learning_entries.csv': [
-        ['ID', 'Date', 'Time', 'What', 'So What', 'Now What', 'Topic', 'How', 'Minutes', 'RPE'],
+        ['ID', 'Date', 'Time', 'What', 'So What', 'Now What', 'Topic', 'How', 'Minutes', 'RPE', 'Kind'],
         for (final e in (await db.query('learning_entries', orderBy: 'date, time, id')).map(LearningEntry.fromMap))
           [
             e.id ?? '',
@@ -290,6 +290,7 @@ class ExportService {
             e.how,
             e.minutes ?? '',
             e.rpe ?? '',
+            e.kind ?? '',
           ],
       ],
       'spending_entries.csv': [
@@ -844,7 +845,13 @@ class _Importer {
         plantOverride: _text(row, 4),
       ).toMap(),
     ),
-    'learning_entries.csv': (row) => _add(
+    'learning_entries.csv': (row) async {
+      // A kind the list doesn't have yet joins it, at the end.
+      if (_text(row, 10) case final kind?) {
+        final last = (await txn.rawQuery('SELECT MAX(position) AS p FROM learning_kinds')).first['p'] as int?;
+        await txn.insert('learning_kinds', {'name': kind, 'position': (last ?? -1) + 1}, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+      return _add(
       'learning_entries',
       (LearningEntry(
         date: _day(row, 1)!,
@@ -856,9 +863,11 @@ class _Importer {
         how: _text(row, 7) ?? LearningHow.work,
         minutes: _int(row, 8),
         rpe: _int(row, 9),
+        kind: _text(row, 10),
       ).toMap())
         ..remove('id'),
-    ),
+    );
+    },
     'spending_entries.csv': (row) => _add(
       'spending_entries',
       (SpendingEntry(

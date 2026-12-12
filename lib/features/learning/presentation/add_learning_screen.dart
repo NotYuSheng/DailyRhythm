@@ -14,6 +14,7 @@ import '../../exercise/domain/effort.dart';
 import '../data/learning_entry.dart';
 import '../data/learning_providers.dart';
 import '../data/learning_repository.dart';
+import 'learning_kinds_screen.dart';
 
 /// Logs or edits something learnt: one line, quick to add between tasks,
 /// with a topic, how it came about and, if wanted, a reflection.
@@ -37,6 +38,7 @@ class _AddLearningScreenState extends ConsumerState<AddLearningScreen> {
   late final _minutes = TextEditingController(text: widget.entry?.minutes?.toString() ?? '');
   final _topicFocus = FocusNode();
   late String _how = widget.entry?.how ?? LearningHow.work;
+  late String? _kind = widget.entry?.kind;
   late int? _rpe = widget.entry?.rpe;
   late bool _reflect = (widget.entry?.soWhat ?? widget.entry?.nowWhat) != null;
   bool _saving = false;
@@ -97,6 +99,7 @@ class _AddLearningScreenState extends ConsumerState<AddLearningScreen> {
       how: _how,
       minutes: minutes,
       rpe: _rpe,
+      kind: _kind,
     ));
     container.invalidate(learningProvider(day));
     if (old != null) container.invalidate(learningProvider(dayOf(old.date)));
@@ -120,6 +123,7 @@ class _AddLearningScreenState extends ConsumerState<AddLearningScreen> {
     final ink = DayTone.learn.ink(context);
     final tint = DayTone.learn.tint(context);
     final topics = ref.watch(learningTopicsProvider).value ?? const <String>[];
+    final kinds = ref.watch(learningKindsProvider).value ?? const <String>[];
     final small = uiText(13, FontWeight.w400, c.mutedForeground);
     return Scaffold(
       backgroundColor: c.background,
@@ -184,6 +188,35 @@ class _AddLearningScreenState extends ConsumerState<AddLearningScreen> {
                 children: [for (final t in topics.take(5)) ActionChip(label: Text(t), onPressed: () => setState(() => _topic.text = t))],
               ),
             ],
+          ]),
+          const SizedBox(height: 12),
+          UiCard(children: [
+            Row(
+              children: [
+                Expanded(child: Text('Kind (optional)', style: uiText(15, FontWeight.w700, c.foreground))),
+                TextButton(
+                  onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const LearningKindsScreen())),
+                  child: const Text('Edit'),
+                ),
+              ],
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final k in {...kinds, ?_kind})
+                  UiChoice(label: k, selected: _kind == k, onSelected: (_) => setState(() => _kind = _kind == k ? null : k), tint: tint, ink: ink),
+                ActionChip(
+                  avatar: const Icon(Icons.add, size: 16),
+                  label: const Text('New'),
+                  tooltip: 'New kind of learning',
+                  onPressed: () async {
+                    final name = await addLearningKind(context, ref);
+                    if (name != null && mounted) setState(() => _kind = name);
+                  },
+                ),
+              ],
+            ),
           ]),
           const SizedBox(height: 12),
           UiCard(title: 'How it came about', children: [
