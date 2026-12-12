@@ -1,4 +1,3 @@
-import 'package:daily_rhythm/shared/utils/date_utils.dart';
 import 'package:daily_rhythm/features/exercise/data/models/exercise_entry.dart';
 import 'package:daily_rhythm/features/exercise/data/models/exercise_item.dart';
 import 'package:daily_rhythm/features/exercise/presentation/screens/add_exercise_screen.dart';
@@ -87,14 +86,19 @@ void main() {
     });
 
     testWidgets('Now shows as picked once tapped, until another time is', (tester) async {
-      await tester.pumpWidget(_app(AddSleepScreen(date: dayOf(DateTime.now()))));
+      AddSleepScreen.clock = () => DateTime(2026, 10, 20, 22, 41);
+      addTearDown(() => AddSleepScreen.clock = DateTime.now);
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(AddSleepScreen(date: pastDay)));
       await tester.pumpAndSettle();
-      ChoiceChip chip(String text) => tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, text).first);
+      ChoiceChip chip(String text) => tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, text).last);
       expect(chip('Now').selected, isFalse);
-      await tester.tap(find.text('Now').first);
+      await tester.tap(find.text('Now').last);
       await tester.pump();
       expect(chip('Now').selected, isTrue);
-      await tester.tap(find.text('Other\u2026').first);
+      await tester.tap(find.text('Other\u2026').last);
       await tester.pumpAndSettle();
       await tester.drag(find.byType(ListWheelScrollView).first, const Offset(0, -96));
       await tester.pumpAndSettle();
@@ -107,7 +111,75 @@ void main() {
       await tester.pumpWidget(_app(AddSleepScreen(date: pastDay)));
       await tester.tap(find.text('Save'));
       await tester.pump();
-      expect(find.text('Set when you woke up or went to bed'), findsOneWidget);
+      expect(find.text('Set when you went to bed or woke up'), findsOneWidget);
+    });
+
+    testWidgets('last night: bedtime is kept on the day before, its length shown, naps by chip', (tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final d in [12, 13, 14, 15, 16]) {
+        await db.saveSleepEntry(SleepEntry(date: DateTime(2026, 10, d), wakeUpTime: DateTime(2026, 10, d, 7), sleepTime: DateTime(2026, 10, d, 23)));
+      }
+      await db.saveSleepEntry(SleepEntry(date: DateTime(2026, 10, 19), wakeUpTime: DateTime(2026, 10, 19, 6, 40), napHours: .5, tags: const ['sick']));
+      await tester.pumpWidget(_app(AddSleepScreen(date: pastDay)));
+      await tester.pumpAndSettle();
+      expect(find.text('When you woke up'), findsOneWidget, reason: 'waking first');
+      await tester.tap(find.text('07:00'));
+      await tester.pump();
+      expect(find.text('When you went to bed'), findsOneWidget, reason: 'then on to the bedtime');
+      await tester.tap(find.text('23:00').first);
+      await tester.pump();
+      expect(find.text('8h'), findsWidgets);
+      await tester.tap(find.text('45m'));
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      final before = (await db.getSleepEntryByDate(DateTime(2026, 10, 19)))!;
+      expect((before.sleepTime, before.wakeUpTime, before.napHours, before.tags.join()), (DateTime(2026, 10, 19, 23), DateTime(2026, 10, 19, 6, 40), .5, 'sick'),
+          reason: 'the day before keeps the rest');
+      final entry = (await db.getSleepEntryByDate(pastDay))!;
+      expect((entry.wakeUpTime, entry.sleepTime, entry.napHours, entry.totalHours), (DateTime(2026, 10, 20, 7), null, .75, 8.0));
+    });
+
+    testWidgets('Now is offered for waking on the day, and for tonight\'s bedtime in the evening', (tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      AddSleepScreen.clock = () => DateTime(2026, 10, 20, 6, 52);
+      addTearDown(() => AddSleepScreen.clock = DateTime.now);
+      await tester.pumpWidget(_app(AddSleepScreen(date: pastDay)));
+      await tester.pumpAndSettle();
+      expect(find.text('Now'), findsOneWidget, reason: 'in the morning, only for waking');
+      await tester.tap(find.text('Now'));
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect((await db.getSleepEntryByDate(pastDay))!.wakeUpTime, DateTime(2026, 10, 20, 6, 52));
+
+      // In the evening, Now is for tonight's bedtime too.
+      AddSleepScreen.clock = () => DateTime(2026, 10, 20, 22, 41);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_app(AddSleepScreen(date: pastDay)));
+      await tester.pumpAndSettle();
+      expect(find.text('Now'), findsNWidgets(2));
+      expect(find.text('22:45'), findsOneWidget, reason: 'and the next few times');
+    });
+
+    test('usual times follow the kind of day: weekday mornings, weekend mornings', () {
+      final entries = [
+        for (var d = 1; d <= 28; d++)
+          SleepEntry(
+            date: DateTime(2026, 11, d),
+            wakeUpTime: DateTime(2026, 11, d, DateTime(2026, 11, d).weekday >= 6 ? 9 : 7),
+            sleepTime: DateTime(2026, 11, d, DateTime(2026, 11, d).weekday >= 5 && DateTime(2026, 11, d).weekday <= 6 ? 1 : 23),
+          ),
+      ];
+      String hours(List<TimeOfDay> ts) => ts.map((t) => t.hour).join(',');
+      expect(hours(sameKindTimes(entries, DateTime(2026, 12, 1), (e) => e.wakeUpTime)), '7', reason: 'a Tuesday');
+      expect(hours(sameKindTimes(entries, DateTime(2026, 12, 5), (e) => e.wakeUpTime)), '9', reason: 'a Saturday');
+      expect(hours(sameKindTimes(entries, DateTime(2026, 12, 4), (e) => e.sleepTime, after: true)), '1', reason: 'Friday night');
+      expect(hours(sameKindTimes(entries, DateTime(2026, 12, 6), (e) => e.sleepTime, after: true)), '23', reason: 'Sunday night');
+      expect(hours(sameKindTimes(entries.take(3).toList(), DateTime(2026, 12, 5), (e) => e.wakeUpTime)), '7,9', reason: 'too few alike: all');
     });
 
     test('bedtime offers rounded times just after now', () {
@@ -122,7 +194,7 @@ void main() {
       final times = [
         for (final (h, m) in [(23, 50), (0, 5), (23, 55), (1, 10), (0, 2), (23, 46)]) DateTime(2026, 1, 1, h, m),
       ];
-      expect(usualTimes(times).map((t) => (t.hour, t.minute)), [(23, 45), (0, 0), (1, 15)]);
+      expect(usualTimes(times, count: 3).map((t) => (t.hour, t.minute)), [(23, 45), (0, 0), (1, 15)]);
     });
   });
 
