@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:daily_rhythm/features/ai/data/ai_client.dart';
 import 'package:daily_rhythm/features/meals/data/models/food_item.dart';
 import 'package:daily_rhythm/features/meals/data/models/meal_entry.dart';
 import 'package:daily_rhythm/features/tidy/data/tidy_service.dart';
@@ -110,4 +111,42 @@ void main() {
     await db.setMealFlag(id, null);
     expect(await db.flaggedMeals(), isEmpty);
   });
+
+  test('asking the AI logs each batch as it goes, and stops when asked', () async {
+    for (var i = 0; i < 25; i++) {
+      await meal('Food $i', minute: i);
+    }
+    final lines = <String>[];
+    var batches = 0;
+    final ai = _FakeAi((user) {
+      batches++;
+      final n = user.split('\n').length;
+      return jsonEncode([for (var i = 0; i < n; i++) i == 0 ? {'kind': 'drink', 'parts': [], 'brand': null} : {'kind': 'meal', 'parts': [], 'brand': null}]);
+    });
+    final fixes = await tidy.askAi(ai, day, day, log: lines.add);
+    expect(batches, 2);
+    expect(lines.first, '25 different foods to ask about, 20 at a time.');
+    expect(lines, contains(matches(RegExp(r'^Foods 1–20: answered in [\d.]+ s, 1 to look at\.$'))));
+    expect(lines.where((l) => l.startsWith('  ') && l.endsWith('→ a drink')).length, 2);
+    expect(fixes.length, 2);
+
+    lines.clear();
+    batches = 0;
+    await tidy.askAi(ai, day, day, log: lines.add, stopped: () => batches == 1);
+    expect(batches, 1);
+    expect(lines.last, 'Stopped after 20 foods. Keeping what came back.');
+  });
+}
+
+class _FakeAi implements AiClient {
+  _FakeAi(this.reply);
+
+  final String Function(String user) reply;
+
+  @override
+  Future<String> complete({required String system, required String user, List<AiTool> tools = const [], Duration timeout = AiClient.defaultTimeout, bool quick = false}) async =>
+      reply(user);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

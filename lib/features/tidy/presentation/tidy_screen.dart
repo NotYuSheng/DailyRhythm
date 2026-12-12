@@ -45,6 +45,17 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
   TidyReport? _report;
   final _picked = <String>{};
 
+  /// What the AI check has done so far, a line each, newest last.
+  final _log = <String>[];
+  bool _stop = false;
+  bool _showLog = true;
+
+  void _addLog(String line) {
+    if (!mounted) return;
+    final t = DateFormat.Hms().format(DateTime.now());
+    setState(() => _log.add('$t  $line'));
+  }
+
   /// Entries flagged to fix, from any date.
   List<MealEntry> _flagged = const [];
 
@@ -101,19 +112,32 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     setState(() {
       _progress = 'Looking…';
       _report = null;
+      _log.clear();
+      _stop = false;
+      _showLog = true;
     });
     try {
       final found = await _service.check(_start, _end);
       var fixes = found.fixes;
       final ai = _askAi ? ref.read(aiClientProvider) : null;
       if (ai != null) {
-        final more = await _service.askAi(ai, _start, _end, progress: (done, total) {
-          if (mounted) setState(() => _progress = 'Asking your AI: $done of $total foods…');
-        });
+        _addLog('Checked by rule: ${found.fixes.length} suggestions, ${found.flags.length} worth a look.');
+        final more = await _service.askAi(
+          ai,
+          _start,
+          _end,
+          progress: (done, total) {
+            if (mounted) setState(() => _progress = 'Asking your AI: $done of $total foods…');
+          },
+          log: _addLog,
+          stopped: () => _stop,
+        );
         fixes = _merge(fixes, more);
+        _addLog('Done: ${fixes.length} suggestions to look over.');
       }
       _show(TidyReport(fixes: fixes, flags: found.flags));
     } catch (e) {
+      _addLog('Stopped: ${e.toString().split('\n').first}');
       messenger.showSnackBar(SnackBar(content: Text('Stopped: $e')));
     } finally {
       if (mounted) setState(() => _progress = null);
@@ -267,8 +291,19 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
                 Row(children: [
                   const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
                   const SizedBox(width: 10),
-                  Flexible(child: Text(p)),
+                  Expanded(child: Text(p)),
+                  if (_log.isNotEmpty)
+                    TextButton(onPressed: _stop ? null : () => setState(() => _stop = true), child: Text(_stop ? 'Stopping…' : 'Stop')),
                 ]),
+              ],
+              if (_log.isNotEmpty) ...[
+                const SizedBox(height: AppTheme.spacePulse2),
+                Row(children: [
+                  Text('AI log', style: theme.textTheme.titleSmall),
+                  const Spacer(),
+                  TextButton(onPressed: () => setState(() => _showLog = !_showLog), child: Text(_showLog ? 'Hide' : 'Show')),
+                ]),
+                if (_showLog) _LogView(lines: _log),
               ],
             ],
           ),
@@ -339,6 +374,35 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
       floatingActionButton: picked == 0
           ? null
           : FloatingActionButton.extended(onPressed: busy ? null : _apply, icon: const Icon(Icons.check), label: Text('Apply $picked')),
+    );
+  }
+}
+
+/// The AI check's log: newest at the bottom, following along as lines come
+/// in.
+class _LogView extends StatelessWidget {
+  const _LogView({required this.lines});
+
+  final List<String> lines;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      height: 220,
+      decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
+      child: SelectionArea(
+        child: ListView.builder(
+          // Reversed, so it stays at the newest line.
+          reverse: true,
+          padding: const EdgeInsets.all(10),
+          itemCount: lines.length,
+          itemBuilder: (_, i) => Text(
+            lines[lines.length - 1 - i],
+            style: TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.4, color: scheme.onSurface),
+          ),
+        ),
+      ),
     );
   }
 }
