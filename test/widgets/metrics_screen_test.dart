@@ -103,7 +103,7 @@ void main() {
       expect(find.textContaining('than before'), findsNothing);
       await openArea(tester, 'Mood');
       await tester.scrollUntilVisible(find.text(grid), 300, scrollable: scrollable);
-      await openArea(tester, 'Move');
+      await openArea(tester, 'Exercise');
       await tester.scrollUntilVisible(find.text(table), 300, scrollable: scrollable);
       await openArea(tester, 'Overview');
     }
@@ -281,7 +281,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('All'));
     await tester.pumpAndSettle();
-    await openArea(tester, 'Move');
+    await openArea(tester, 'Exercise');
     await tester.scrollUntilVisible(find.textContaining('60.8 kg on'), 300, scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('+0.8 kg since'), findsOneWidget);
     expect(find.text('Log weight'), findsNothing);

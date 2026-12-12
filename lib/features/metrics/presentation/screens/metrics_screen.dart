@@ -313,7 +313,7 @@ enum _Area {
   overview('Overview'),
   sleep('Sleep'),
   mood('Mood'),
-  exercise('Move'),
+  exercise('Exercise'),
   food('Food'),
   money('Money');
 
