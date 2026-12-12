@@ -53,6 +53,13 @@ void main() {
     expect((saved.kind, saved.alcohol), (MealKind.drink, true));
   });
 
+  test('what a rule finds is not a guess; the AI’s and a file’s are', () async {
+    final kopi = await meal('Teh Peng');
+    expect((await tidy.check(day, day)).fixes.single.guess, isFalse);
+    final loaded = await tidy.load(jsonEncode({'fixes': [{'type': 'kind', 'meal': kopi, 'name': 'Teh Peng', 'kind': 'drink'}]}));
+    expect(loaded.single.guess, isTrue);
+  });
+
   test('a suggestions file applies: brand, snack, split and side', () async {
     final chop = await meal('Chicken chop w coleslaw', price: 9);
     final kopi = await meal('Kopi', hour: 15);

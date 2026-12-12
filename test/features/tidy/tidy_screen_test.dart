@@ -75,4 +75,70 @@ void main() {
     expect(find.text('Flagged by you (1)'), findsNothing);
     expect((await tester.runAsync(() => db.getMealEntry(id!)))!.flag, isNull);
   });
+
+  testWidgets('reviewing one by one: yes changes it at once, no hides it, and the list drops both', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final db = await openTestDatabase();
+    addTearDown(closeTestDatabase);
+    tester.view.physicalSize = const Size(360 * 3, 800 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final day = DateTime(2026, 10, 14);
+    final teh = await tester.runAsync(() => db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 10, 14, 9), name: 'Teh Peng', price: 1.8)));
+    await tester.runAsync(() => db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 10, 14, 15), name: '2x Laksa')));
+
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(home: TidyScreen(start: day, end: day))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Check'));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('Review one by one (2)'), 200);
+    await tester.tap(find.text('Review one by one (2)'));
+    await settle(tester);
+
+    expect(find.text('1 of 2'), findsOneWidget);
+    expect(find.text('Teh Peng'), findsOneWidget);
+    expect(find.text('a drink'), findsOneWidget);
+    expect(find.textContaining('\$1.80'), findsOneWidget);
+    expect(find.text('Found by a rule'), findsOneWidget);
+    await tester.tap(find.text('Yes, change it'));
+    await settle(tester);
+    expect((await tester.runAsync(() => db.getMealEntry(teh!)))!.kind, MealKind.drink);
+
+    expect(find.text('2 of 2'), findsOneWidget);
+    await tester.tap(find.text('No, it’s right as it is'));
+    await settle(tester);
+    expect(find.text('All looked over'), findsOneWidget);
+    expect(find.textContaining('1 changed'), findsOneWidget);
+    expect(find.textContaining('1 left as they were'), findsOneWidget);
+
+    await tester.tap(find.text('Back to the list'));
+    await settle(tester);
+    expect(find.textContaining('Review one by one'), findsNothing);
+    expect(find.text('Apply 1'), findsNothing);
+  });
+
+  testWidgets('a long group shows a page at a time', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final db = await openTestDatabase();
+    addTearDown(closeTestDatabase);
+    tester.view.physicalSize = const Size(360 * 3, 800 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final day = DateTime(2026, 10, 14);
+    for (var i = 0; i < 30; i++) {
+      await tester.runAsync(() => db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 10, 14, 8, i), name: 'Kopi $i')));
+    }
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(home: TidyScreen(start: day, end: day))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Check'));
+    await settle(tester);
+    expect(find.text('Snacks and drinks, not meals (30)'), findsOneWidget);
+    final more = find.text('Show 5 more (5 left)');
+    await tester.scrollUntilVisible(more, 300);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(more, findsNothing);
+    await tester.scrollUntilVisible(find.text('Kopi 29 → a drink'), 300);
+    expect(find.text('Apply 30'), findsOneWidget);
+  });
 }
