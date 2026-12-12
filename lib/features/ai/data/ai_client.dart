@@ -99,7 +99,7 @@ class AiClient {
     Duration timeout = defaultTimeout,
     bool quick = false,
   }) async {
-    if (!settings.ready) throw const AiException('Set up the AI assistant in Settings first.');
+    if (!settings.ready) throw const AiException('Set up the AI assistant in Me > Connections first.');
     final messages = <Map<String, dynamic>>[
       {'role': 'system', 'content': system},
       {'role': 'user', 'content': user},

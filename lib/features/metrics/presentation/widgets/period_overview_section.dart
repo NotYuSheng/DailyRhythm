@@ -245,7 +245,7 @@ class _Pixels extends StatelessWidget {
         ),
         if (metric == YearMetric.calories && kcal == null) ...[
           const SizedBox(height: 4),
-          Text('Add your profile in Settings to see your range.', style: nunito(12, FontWeight.w700, colors.muted)),
+          Text('Add your profile in Me to see your range.', style: nunito(12, FontWeight.w700, colors.muted)),
         ],
         if (overview.scale == OverviewScale.all) ...[
           const SizedBox(height: 4),
@@ -601,7 +601,7 @@ class _Table extends StatelessWidget {
               text: 'Kcal: a day, on average, estimated. Effort: 1 light to 5 very hard, from the exercise you logged. '
                   'Health: 1 less healthy to 5 healthy, from the names of what you ate.',
             ),
-            if (kcalRange == null) const TextSpan(text: ' Add your profile in Settings to see your calorie range.'),
+            if (kcalRange == null) const TextSpan(text: ' Add your profile in Me to see your calorie range.'),
           ]),
           style: nunito(12, FontWeight.w700, colors.muted),
         ),

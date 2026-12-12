@@ -111,7 +111,7 @@ class WhatsNewScreen extends ConsumerWidget {
                         ],
                       ),
                       const SizedBox(height: AppTheme.spacePulse1),
-                      Text('You can do this any time from Settings > What’s new, or Tidy up entries.', style: theme.textTheme.bodySmall),
+                      Text('You can do this any time from Me > About > What’s new, or Me > Your data > Tidy up entries.', style: theme.textTheme.bodySmall),
                     ],
                   ),
                 ),
