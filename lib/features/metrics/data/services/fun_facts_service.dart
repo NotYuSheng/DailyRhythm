@@ -36,13 +36,17 @@ class FunFact {
 /// One line in a fact's full list: a food and how often, a meal and its
 /// price, a night and its length.
 class FactRow {
-  const FactRow({required this.label, this.sub, this.date, this.value, this.valueText, this.group, this.count});
+  const FactRow({required this.label, this.sub, this.date, this.value, this.valueText, this.group, this.count, this.dates = const []});
 
   final String label;
   final String? sub;
 
   /// The day it happened, when it was one day; tapping opens that day.
   final DateTime? date;
+
+  /// The days it happened, when it was more than one; the row opens to
+  /// list them, each opening its day.
+  final List<DateTime> dates;
 
   /// What "Biggest" and "Smallest" sort by.
   final num? value;
@@ -151,7 +155,7 @@ class FunFactsService {
           title: 'Foods eaten',
           rows: [
             for (final r in await db.rawQuery('''
-              SELECT COALESCE(f.name, m.name) AS name, COUNT(*) AS n, MAX(m.date) AS last FROM meal_entries m
+              SELECT COALESCE(f.name, m.name) AS name, COUNT(*) AS n, MAX(m.date) AS last, GROUP_CONCAT(m.date, '|') AS days FROM meal_entries m
               LEFT JOIN food_items f ON f.id = m.food_item_id
               WHERE m.$inRange GROUP BY lower(COALESCE(f.name, m.name))
             ''', args))
@@ -160,6 +164,7 @@ class FunFactsService {
                 sub: 'Last on ${_day.format(DateTime.parse(r['last'] as String))}',
                 value: r['n'] as int,
                 valueText: '${r['n']}×',
+                dates: _dates(r['days']),
               ),
           ],
         ),
@@ -261,7 +266,7 @@ class FunFactsService {
           title: 'Spending by food',
           rows: [
             for (final r in await db.rawQuery('''
-              SELECT COALESCE(f.name, m.name) AS name, SUM(m.price) AS total, COUNT(*) AS n FROM meal_entries m
+              SELECT COALESCE(f.name, m.name) AS name, SUM(m.price) AS total, COUNT(*) AS n, GROUP_CONCAT(m.date, '|') AS days FROM meal_entries m
               LEFT JOIN food_items f ON f.id = m.food_item_id
               WHERE m.$inRange AND m.price IS NOT NULL AND m.currency = 'SGD'
               GROUP BY lower(COALESCE(f.name, m.name))
@@ -271,6 +276,7 @@ class FunFactsService {
                 sub: '${r['n']} ${r['n'] == 1 ? 'time' : 'times'}',
                 value: r['total'] as num,
                 valueText: '\$${_money.format(r['total'])}',
+                dates: _dates(r['days']),
               ),
           ],
         ),
@@ -363,6 +369,7 @@ class FunFactsService {
                 sub: 'On ${e.days.length} ${e.days.length == 1 ? 'day' : 'days'}${reps(e.reps)}',
                 value: e.kcal,
                 valueText: '≈${_count.format(e.kcal.round())} kcal',
+                dates: e.days.toList()..sort(),
               ),
           ],
         ),
@@ -528,7 +535,13 @@ class FunFactsService {
           title: 'Plants by kind',
           rows: [
             for (final e in mix)
-              FactRow(label: e.key.label, sub: e.key.pluralIn(season), value: e.value, valueText: '${e.value}'),
+              FactRow(
+                label: e.key.label,
+                sub: e.key.pluralIn(season),
+                value: e.value,
+                valueText: '${e.value}',
+                dates: [for (final g in garden) if (g.plant.logged && g.plant.species == e.key) g.date],
+              ),
           ],
         ),
         value: '${grown.length} ${grown.length == 1 ? 'plant' : 'plants'}',
@@ -545,6 +558,10 @@ class FunFactsService {
 
     return facts;
   }
+
+  /// The distinct days in a GROUP_CONCAT of dates, oldest first.
+  static List<DateTime> _dates(Object? joined) =>
+      {for (final d in ((joined as String?) ?? '').split('|')) if (d.isNotEmpty) dayOf(DateTime.parse(d))}.toList()..sort();
 
   static String _hours(num hours) {
     final minutes = (hours * 60).round();

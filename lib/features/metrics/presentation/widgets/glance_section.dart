@@ -8,6 +8,7 @@ import '../../../../shared/widgets/ui/ui.dart';
 import '../../../garden/presentation/garden_style.dart';
 import '../../data/models/metric_data.dart';
 import '../../data/providers/metrics_providers.dart';
+import '../../data/services/level_report.dart';
 
 final _whole = NumberFormat('#,##0');
 String _money(double v) => '\$${_whole.format(v.round())}';
@@ -29,14 +30,19 @@ class GlanceGrid extends ConsumerWidget {
     final glance = ref.watch(glanceProvider(range)).value;
     if (glance == null) return const SizedBox(height: 196);
     final g = glance;
+    final last = previousWord(range);
     // Against the period before, in words: no good or bad colour.
     String? change(num? now, num? before, String Function(num) format, {String more = 'more', String less = 'less'}) {
       if (now == null || before == null || range.isAllTime) return null;
       final d = now - before;
-      if (d.abs() < 0.05) return 'Same as before';
-      return '${format(d.abs())} ${d > 0 ? more : less} than before';
+      if (d.abs() < 0.05) return 'Same as $last';
+      return '${format(d.abs())} ${d > 0 ? more : less} than $last';
     }
 
+    String perWeek(double v) => v.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
+    String perDay(double v) => '\$${v.toStringAsFixed(v < 10 ? 2 : 0)}';
+    final exerciseBefore = g.exercisePerWeekBefore;
+    final foodBefore = g.foodPerDayBefore;
     final tiles = [
       _Tile(
         area: 'sleep',
@@ -52,9 +58,7 @@ class GlanceGrid extends ConsumerWidget {
         icon: Icons.sentiment_satisfied_outlined,
         label: 'Mood',
         value: g.mood == null ? '–' : moodWord(g.mood!),
-        detail: g.mood == null
-            ? 'No days rated'
-            : change(g.mood, g.moodBefore, (d) => d.toStringAsFixed(1), more: 'higher', less: 'lower') ?? '${g.mood!.toStringAsFixed(1)} of 5',
+        detail: g.mood == null ? 'No days rated' : change(g.mood, g.moodBefore, (d) => d.toStringAsFixed(1), more: 'higher', less: 'lower') ?? '${g.mood!.toStringAsFixed(1)} of 5',
       ),
       _Tile(
         area: 'exercise',
@@ -62,7 +66,10 @@ class GlanceGrid extends ConsumerWidget {
         icon: Icons.directions_run,
         label: 'Exercise',
         value: '${g.exerciseDays} ${g.exerciseDays == 1 ? 'day' : 'days'}',
-        detail: change(g.exerciseDays, g.exerciseDaysBefore, (d) => '$d', less: 'fewer') ?? 'with exercise',
+        // A rate: a month of 31 days, or one still going, compares fairly.
+        detail: range.isAllTime || exerciseBefore == null
+            ? '${perWeek(g.exercisePerWeek)} a week'
+            : '${perWeek(g.exercisePerWeek)} a week, ${perWeek(exerciseBefore)} $last',
       ),
       _Tile(
         area: 'money',
@@ -70,9 +77,10 @@ class GlanceGrid extends ConsumerWidget {
         icon: Icons.payments_outlined,
         label: 'Spent',
         value: g.foodSpend == 0 ? '–' : _money(g.foodSpend),
-        detail: g.cabRides == 0
-            ? (change(g.foodSpend, g.foodSpendBefore, (d) => _money(d.toDouble())) ?? 'on food')
-            : 'on food, + ${_money(g.cabSpend)} on ${g.cabRides} ${g.cabRides == 1 ? 'cab' : 'cabs'}',
+        detail: [
+          if (g.foodSpend > 0) foodBefore == null || range.isAllTime ? '${perDay(g.foodPerDay)} a day on food' : '${perDay(g.foodPerDay)} a day, ${perDay(foodBefore)} $last',
+          if (g.cabRides > 0) '+ ${_money(g.cabSpend)} on ${g.cabRides} ${g.cabRides == 1 ? 'cab' : 'cabs'}',
+        ].join('\n').ifEmpty ?? 'Nothing priced',
       ),
     ];
     return Column(
@@ -236,4 +244,8 @@ class MoneySection extends ConsumerWidget {
       ),
     );
   }
+}
+
+extension on String {
+  String? get ifEmpty => isEmpty ? null : this;
 }
