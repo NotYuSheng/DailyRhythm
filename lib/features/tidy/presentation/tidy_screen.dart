@@ -208,7 +208,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
         ..clear()
         ..addAll([
           for (final f in report.fixes)
-            if (!f.guess) f.key,
+            if (!f.guess && f.type != TidyFix.renameType) f.key,
         ]);
     });
   }
@@ -483,7 +483,11 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
           ListTile(
             contentPadding: EdgeInsets.zero,
             title: Text('${TidyFix.titles[type]} (${group.length})', style: theme.textTheme.titleMedium),
-            subtitle: guesses == 0 ? null : Text(guesses == group.length ? 'The AI’s guesses: tick the ones you agree with' : '$guesses are the AI’s guesses, not ticked'),
+            subtitle: type == TidyFix.renameType
+                ? const Text('Word order can matter (egg fried rice, fried egg rice): tick the ones that are the same food')
+                : guesses == 0
+                ? null
+                : Text(guesses == group.length ? 'The AI’s guesses: tick the ones you agree with' : '$guesses are the AI’s guesses, not ticked'),
             trailing: TextButton(
               onPressed: busy ? null : () => setState(() => all ? _picked.removeAll(group.map((f) => f.key)) : _picked.addAll(group.map((f) => f.key))),
               child: Text(all ? 'Untick all' : 'Yes to all'),

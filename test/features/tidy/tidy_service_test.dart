@@ -239,6 +239,31 @@ void main() {
     expect(await tidy.askAi(refused, day, day, log: lines.add), isEmpty);
     expect(lines.last, 'Foods 1–20: The provider refused the API key. Stopping; what came back is kept.');
   });
+  test('one food under names in another order goes to the name used most, keeping what it knew', () async {
+    final can = await CatalogRepository(db).saveFood(FoodItem(name: 'Can Coconut Juice', lastPrice: 1.5, brand: 'Pokka'));
+    await meal('Coconut Juice Can', hour: 8);
+    await meal('Coconut Juice Can', hour: 9);
+    final odd = await meal('Can Coconut Juice', hour: 10, foodId: can);
+    await meal('Korean BBQ Chicken W/rice', hour: 12);
+    await meal('Korean BBQ Chicken with Rice', hour: 13);
+    await meal('Korean BBQ Chicken with Rice', hour: 14);
+    await meal('Egg Fried Rice', hour: 19);
+    final fixes = [for (final f in (await tidy.check(day, day)).fixes) if (f.type == TidyFix.renameType) f];
+    expect([for (final f in fixes) f.label], unorderedEquals([
+      'Can Coconut Juice → Coconut Juice Can (1 entry)',
+      'Korean BBQ Chicken W/rice → Korean BBQ Chicken with Rice (1 entry)',
+    ]));
+    expect(TidyService.sameFoodKey('Fried Egg Rice'), TidyService.sameFoodKey('Egg Fried Rice'), reason: 'same words; the user decides');
+    expect(TidyService.sameFoodKey('Dumplings Ban Mian'), TidyService.sameFoodKey('ban mian dumpling'));
+
+    await tidy.apply(fixes);
+    final saved = (await db.getMealEntry(odd))!;
+    expect(saved.name, 'Coconut Juice Can');
+    final food = (await CatalogRepository(db).foodById(saved.foodItemId!))!;
+    expect((food.name, food.brand, food.lastPrice), ('Coconut Juice Can', 'Pokka', 1.5));
+    expect((await CatalogRepository(db).findFood('Can Coconut Juice'))?.name, 'Coconut Juice Can', reason: 'the old name finds it');
+    expect([for (final f in (await tidy.check(day, day)).fixes) if (f.type == TidyFix.renameType) f], isEmpty);
+  });
 }
 
 
