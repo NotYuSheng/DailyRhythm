@@ -22,7 +22,7 @@ class WeeklyGuideSection extends ConsumerWidget {
     return GardenSection(
       title: 'Your last 7 days',
       subtitle: 'Against ${t.minutes} active minutes and ${t.strengthDays} strength '
-          '${t.strengthDays == 1 ? 'day' : 'days'} a week (WHO guide; change it in Settings). Vigorous minutes count double.',
+          '${t.strengthDays == 1 ? 'day' : 'days'} a week (WHO guide; change it in Me > Logging). Vigorous minutes count double.',
       colors: colors,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -389,7 +389,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Ask my AI too'),
                 subtitle: Text(
-                  ai == null ? 'Set up the AI assistant in Settings to find snacks, two foods in one name and brands' : 'Finds snacks, two foods in one name and brands. Sends only the foods’ names',
+                  ai == null ? 'Set up the AI assistant in Me > Connections to find snacks, two foods in one name and brands' : 'Finds snacks, two foods in one name and brands. Sends only the foods’ names',
                 ),
                 value: _askAi && ai != null,
                 onChanged: ai == null || busy ? null : (v) => setState(() => _askAi = v),

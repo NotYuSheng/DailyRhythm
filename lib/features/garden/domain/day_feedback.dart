@@ -67,10 +67,9 @@ class DayFeedback {
         _ => FeedbackLine(FeedbackTopic.sleep, FeedbackTone.good, '${formatHours(h)} $night, within your ${range(sleepRange)}. Enough sleep.$weekText',
             headline: hl),
       });
-    } else if (average != null && average < sleepRange.low) {
-      lines.add(FeedbackLine(FeedbackTopic.sleep, FeedbackTone.okay, 'The last week averages ${formatHours(average)}, under your ${range(sleepRange)}.',
-          headline: '${formatHours(average)} a night'));
     }
+    // Without last night, nothing on sleep: a week's average under "Not
+    // logged" reads as a verdict on a night it knows nothing about.
 
     // Food: how healthy it's been, and how many of the week's days were.
     final evening = !isToday || now.hour >= 20;

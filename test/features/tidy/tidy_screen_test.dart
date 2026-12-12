@@ -66,6 +66,7 @@ void main() {
 
     await tester.pumpWidget(ProviderScope(child: MaterialApp(home: TidyScreen(start: day, end: day))));
     await settle(tester);
+    await tester.scrollUntilVisible(find.textContaining('Quantity: it was two'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('Flagged by you (1)'), findsOneWidget);
     expect(find.textContaining('Quantity: it was two'), findsOneWidget);
     await tester.ensureVisible(find.byTooltip('Mark fixed'));
@@ -132,7 +133,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Check'));
     await settle(tester);
-    expect(find.text('Snacks and drinks, not meals (30)'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Snacks and drinks, not meals (30)'), 200, scrollable: find.byType(Scrollable).first);
     final more = find.text('Show 5 more (5 left)');
     await tester.scrollUntilVisible(more, 300);
     await tester.tap(more);

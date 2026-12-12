@@ -37,4 +37,9 @@ void main() {
   test('nothing logged, nothing said', () {
     expect(DayFeedback.build(day: day, week: week([(null, null)]), sleepRange: sleep, now: DateTime(2026, 12, 12, 9)), isEmpty);
   });
+
+  test('before last night is logged, a short week says nothing about sleep', () {
+    final lines = DayFeedback.build(day: day, week: week([(null, null), (5.0, null), (5.5, null)]), sleepRange: sleep, now: DateTime(2026, 12, 12, 7));
+    expect(lines.where((l) => l.topic == FeedbackTopic.sleep), isEmpty);
+  });
 }

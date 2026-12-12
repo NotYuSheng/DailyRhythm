@@ -4,6 +4,7 @@ import '../../../tidy/presentation/tidy_screen.dart';
 import '../../../ai/presentation/ai_settings_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:forui/forui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../exercise/data/providers/effort_scale_provider.dart';
@@ -26,7 +27,9 @@ import '../../../garden/data/plant_style_provider.dart';
 import '../../../garden/domain/plant_ink.dart';
 import '../../../spending/data/spending_providers.dart';
 import '../../../metrics/data/providers/metrics_providers.dart';
+import '../../../profile/data/profile_providers.dart';
 import '../../../profile/presentation/profile_screen.dart';
+import '../../../../shared/widgets/ui/ui.dart';
 import 'backup_settings_screen.dart';
 import 'debug_database_screen.dart';
 
@@ -36,66 +39,55 @@ const sourceCodeUrl = 'github.com/NotYuSheng/DailyRhythm';
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
+  /// Closes every group, as when the app starts.
+  @visibleForTesting
+  static void closeGroups() => _Group._open.clear();
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appearance = ref.watch(appearanceProvider);
 
+    final c = context.theme.colors;
+    final palette = ref.watch(paletteProvider);
+    final version = ref.watch(appVersionProvider).value;
+    final profile = ref.watch(profileProvider).value;
+    final arrow = Icon(Icons.chevron_right, color: c.mutedForeground);
+    void push(Widget screen) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
+    final aboutYou = [
+      if (profile?.birthYear case final y?) '${DateTime.now().year - y} years',
+      if (profile?.heightCm case final h?) '${h.round()} cm',
+      if (profile?.weightKg case final w?) '${w.toStringAsFixed(w % 1 == 0 ? 0 : 1)} kg',
+    ];
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Settings'),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(AppTheme.spacePulse3),
-        children: [
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.label_outline),
-              title: const Text('Tags'),
-              subtitle: const Text('Activities, symptoms and food sources'),
-              trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-              onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const TagsScreen())),
+      backgroundColor: c.background,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
+          children: [
+            Semantics(header: true, child: Text('Me', style: uiText(32, FontWeight.w800, c.foreground, height: 1.15))),
+            const SizedBox(height: 16),
+            _Row(
+              icon: FLucideIcons.userRound,
+              title: 'Your profile',
+              subtitle: aboutYou.isEmpty ? 'Age, height and weight, for your typical ranges' : aboutYou.join(' · '),
+              onTap: () => push(const ProfileScreen()),
+              boxed: true,
             ),
-          ),
-          const SizedBox(height: AppTheme.spacePulse3),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.person_outline),
-              title: const Text('Your profile'),
-              subtitle: const Text('Age, height and weight for typical ranges'),
-              trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-              onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const ProfileScreen())),
-            ),
-          ),
-          const SizedBox(height: AppTheme.spacePulse3),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.auto_awesome_outlined),
-              title: const Text('AI assistant'),
-              subtitle: const Text('Optional: your own AI model for estimates'),
-              trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-              onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const AiSettingsScreen())),
-            ),
-          ),
-          const SizedBox(height: AppTheme.spacePulse3),
-          Card(
-            child: Column(
+            const SizedBox(height: 12),
+            _Group(
+              id: 'data',
+              icon: FLucideIcons.database,
+              title: 'Your data',
+              summary: 'Tidy up, backup, export and import',
               children: [
-                ListTile(
-                  leading: const Icon(Icons.new_releases_outlined),
-                  title: const Text('What’s new'),
-                  subtitle: const Text('Release notes, and updating older entries'),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                  onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const WhatsNewScreen())),
-                ),
-                const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.cleaning_services_outlined),
                   title: const Text('Tidy up entries'),
-                  subtitle: const Text('Snacks, sides, brands and slips, for any dates'),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                  onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const TidyScreen())),
+                  subtitle: const Text('Snacks, sides, brands, names and slips, for any dates'),
+                  trailing: arrow,
+                  onTap: () => push(const TidyScreen()),
                 ),
-                const Divider(height: 1),
                 SwitchListTile(
                   secondary: const Icon(Icons.event_repeat_outlined),
                   title: const Text('Monthly tidy-up'),
@@ -103,51 +95,94 @@ class SettingsScreen extends ConsumerWidget {
                   value: ref.watch(tidyMonthlyProvider),
                   onChanged: (on) => ref.read(tidyMonthlyProvider.notifier).set(on),
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppTheme.spacePulse3),
-          const HealthSettingsCard(),
-          const SizedBox(height: AppTheme.spacePulse3),
-          Card(
-            child: Column(
-              children: [
                 ListTile(
                   leading: const Icon(Icons.cloud_outlined),
                   title: const Text('Backup & Sync'),
                   subtitle: const Text('Google Drive backup'),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const BackupSettingsScreen(),
-                      ),
-                    );
-                  },
+                  trailing: arrow,
+                  onTap: () => push(const BackupSettingsScreen()),
                 ),
-                const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.download_outlined),
                   title: const Text('Export Data'),
                   subtitle: const Text('Save all data as a zip of CSV files'),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                  trailing: arrow,
                   onTap: () => _handleExportData(context),
                 ),
-                const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.upload_outlined),
                   title: const Text('Import Data'),
                   subtitle: const Text('Load an export zip or CSV files'),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                  trailing: arrow,
                   onTap: () => _handleImportData(context, ref),
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: AppTheme.spacePulse3),
-          Card(
-            child: Column(
+            _Group(
+              id: 'connections',
+              icon: FLucideIcons.plug,
+              title: 'Connections',
+              summary: 'AI assistant, Health Connect and Garmin',
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.auto_awesome_outlined),
+                  title: const Text('AI assistant'),
+                  subtitle: const Text('Optional: your own AI model for estimates and tidying'),
+                  trailing: arrow,
+                  onTap: () => push(const AiSettingsScreen()),
+                ),
+                const HealthSettingsCard(flat: true),
+              ],
+            ),
+            _Group(
+              id: 'logging',
+              icon: FLucideIcons.listChecks,
+              title: 'Logging',
+              summary: 'Tags, and how exercise effort is counted',
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.label_outline),
+                  title: const Text('Tags'),
+                  subtitle: const Text('Activities, symptoms and food sources'),
+                  trailing: arrow,
+                  onTap: () => push(const TagsScreen()),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.fitness_center_outlined),
+                  title: const Text('Exercise effort'),
+                  subtitle: Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final s in EffortScale.values)
+                              ChoiceChip(
+                                label: Text(s.label),
+                                selected: ref.watch(effortScaleProvider) == s,
+                                onSelected: (_) => ref.read(effortScaleProvider.notifier).set(s),
+                              ),
+                          ],
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text('${ref.watch(effortScaleProvider).about}. How hard an exercise felt counts too.'),
+                        ),
+                        const WeeklyTargetsPicker(),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            _Group(
+              id: 'look',
+              icon: FLucideIcons.palette,
+              title: 'Look',
+              summary: '${appearance.label} · ${palette.label}',
               children: [
                 ListTile(
                   leading: Icon(switch (appearance) {
@@ -184,7 +219,6 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
-                const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.palette_outlined),
                   title: const Text('Colour'),
@@ -197,14 +231,13 @@ class SettingsScreen extends ConsumerWidget {
                         for (final p in AppPalette.values)
                           _Swatch(
                             palette: p,
-                            selected: ref.watch(paletteProvider) == p,
+                            selected: palette == p,
                             onTap: () => ref.read(paletteProvider.notifier).set(p),
                           ),
                       ],
                     ),
                   ),
                 ),
-                const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.local_florist_outlined),
                   title: const Text('Plant style'),
@@ -218,85 +251,42 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.fitness_center_outlined),
-                  title: const Text('Exercise effort'),
-                  subtitle: Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final s in EffortScale.values)
-                              ChoiceChip(
-                                label: Text(s.label),
-                                selected: ref.watch(effortScaleProvider) == s,
-                                onSelected: (_) => ref.read(effortScaleProvider.notifier).set(s),
-                              ),
-                          ],
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text('${ref.watch(effortScaleProvider).about}. How hard an exercise felt counts too.'),
-                        ),
-                        const WeeklyTargetsPicker(),
-                      ],
-                    ),
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.notifications_outlined),
-                  title: const Text('Notifications'),
-                  subtitle: const Text('Reminders and alerts'),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                  onTap: () {
-                    // TODO: Implement notifications
-                  },
-                ),
               ],
             ),
-          ),
-          const SizedBox(height: AppTheme.spacePulse3),
-          Card(
-            child: Column(
+            _Group(
+              id: 'about',
+              icon: FLucideIcons.info,
+              title: 'About',
+              summary: 'Version ${version ?? '…'} · what’s new',
               children: [
-                // Raw database viewer is for development builds only
-                if (kDebugMode) ...[
+                ListTile(
+                  leading: const Icon(Icons.new_releases_outlined),
+                  title: const Text('What’s new'),
+                  subtitle: const Text('Release notes, and updating older entries'),
+                  trailing: arrow,
+                  onTap: () => push(const WhatsNewScreen()),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.info_outlined),
+                  title: const Text('About DailyRhythm'),
+                  subtitle: Text('Version ${version ?? '…'}\nCreated by NotYuSheng'),
+                  isThreeLine: true,
+                  trailing: arrow,
+                  onTap: () => _showAboutDialog(context, ref.read(appVersionProvider).value ?? ''),
+                ),
+                // The raw database viewer is for development builds only.
+                if (kDebugMode)
                   ListTile(
                     leading: const Icon(Icons.bug_report_outlined),
                     title: const Text('Debug Database'),
                     subtitle: const Text('View database contents'),
-                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const DebugDatabaseScreen(),
-                        ),
-                      );
-                    },
+                    trailing: arrow,
+                    onTap: () => push(const DebugDatabaseScreen()),
                   ),
-                  const Divider(height: 1),
-                ],
-                ListTile(
-                  leading: const Icon(Icons.info_outlined),
-                  title: const Text('About'),
-                  subtitle: Text('Version ${ref.watch(appVersionProvider).value ?? '…'}\nCreated by NotYuSheng'),
-                  isThreeLine: true,
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                  onTap: () {
-                    _showAboutDialog(context, ref.read(appVersionProvider).value ?? '');
-                  },
-                ),
               ],
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -580,6 +570,135 @@ class _Swatch extends StatelessWidget {
               Text(palette.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelSmall),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A row that opens a screen; [boxed] gives it a card of its own.
+class _Row extends StatelessWidget {
+  const _Row({required this.icon, required this.title, required this.subtitle, required this.onTap, this.boxed = false});
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final bool boxed;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.theme.colors;
+    final row = InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+        child: Row(
+          children: [
+            UiIconTile(icon, color: PaletteScope.of(context).accentText(c.brightness)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: uiText(16, FontWeight.w600, c.foreground)),
+                  Text(subtitle, style: uiText(13, FontWeight.w400, c.mutedForeground)),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right, color: c.mutedForeground),
+          ],
+        ),
+      ),
+    );
+    if (!boxed) return row;
+    return Material(
+      color: c.card,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: c.border)),
+      clipBehavior: Clip.antiAlias,
+      child: row,
+    );
+  }
+}
+
+/// A card for a group of settings: its title and what's in it, opening in
+/// place to show them. Which are open is remembered while the app runs.
+class _Group extends StatefulWidget {
+  const _Group({required this.id, required this.icon, required this.title, required this.summary, required this.children});
+
+  final String id;
+  final IconData icon;
+  final String title;
+  final String summary;
+  final List<Widget> children;
+
+  static final _open = <String>{};
+
+  @override
+  State<_Group> createState() => _GroupState();
+}
+
+class _GroupState extends State<_Group> {
+  bool get _open => _Group._open.contains(widget.id);
+
+  void _toggle() => setState(() => _open ? _Group._open.remove(widget.id) : _Group._open.add(widget.id));
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.theme.colors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: c.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: c.border)),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Semantics(
+              button: true,
+              expanded: _open,
+              child: InkWell(
+                onTap: _toggle,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+                  child: Row(
+                    children: [
+                      UiIconTile(widget.icon, color: PaletteScope.of(context).accentText(c.brightness)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(widget.title, style: uiText(16, FontWeight.w600, c.foreground)),
+                            Text(widget.summary, style: uiText(13, FontWeight.w400, c.mutedForeground)),
+                          ],
+                        ),
+                      ),
+                      AnimatedRotation(
+                        turns: _open ? .5 : 0,
+                        duration: const Duration(milliseconds: 200),
+                        child: Icon(Icons.expand_more, color: c.mutedForeground),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOut,
+              alignment: Alignment.topCenter,
+              child: _open
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final child in widget.children) ...[Divider(height: 1, color: c.border), child],
+                      ],
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
+          ],
         ),
       ),
     );

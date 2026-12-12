@@ -19,7 +19,10 @@ void invalidateHealth(WidgetRef ref) {
 /// Settings for health data: sync with the phone's health store (asked
 /// for only when turned on) and importing a Garmin export.
 class HealthSettingsCard extends ConsumerStatefulWidget {
-  const HealthSettingsCard({super.key});
+  const HealthSettingsCard({super.key, this.flat = false});
+
+  /// Without a card of its own, to sit inside another.
+  final bool flat;
 
   @override
   ConsumerState<HealthSettingsCard> createState() => _HealthSettingsCardState();
@@ -109,6 +112,10 @@ class _HealthSettingsCardState extends ConsumerState<HealthSettingsCard> {
         ? 'Not synced yet'
         : 'Last synced ${DateFormat('d MMM, HH:mm').format(_lastSync!)}';
     return Card(
+      margin: widget.flat ? EdgeInsets.zero : null,
+      elevation: widget.flat ? 0 : null,
+      color: widget.flat ? Colors.transparent : null,
+      shape: widget.flat ? const RoundedRectangleBorder() : null,
       child: Column(
         children: [
           if (HealthSyncService.isSupported) ...[
