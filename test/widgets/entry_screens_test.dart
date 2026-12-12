@@ -410,6 +410,29 @@ void main() {
       expect(find.text('It has sides of its own, so it can’t be a side.'), findsOneWidget);
     });
 
+    testWidgets('a new meal has no time unless one is added; a time can be taken off', (tester) async {
+      await tester.pumpWidget(_app(AddMealScreen(date: pastDay)));
+      await tester.pumpAndSettle();
+      expect(find.text('Add time'), findsOneWidget);
+      await tester.enterText(_field('Meal Name'), 'Laksa');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final laksa = (await db.getMealEntriesByDate(pastDay)).single;
+      expect(laksa.timeKnown, isFalse);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_app(AddMealScreen(entry: laksa)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add time'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Set '));
+      await tester.pumpAndSettle();
+      expect(find.text('Add time'), findsNothing);
+      await tester.tap(find.byTooltip('No time'));
+      await tester.pump();
+      expect(find.text('Add time'), findsOneWidget);
+    });
+
     testWidgets('its time and day can be changed, and its sides go with it', (tester) async {
       tester.view.physicalSize = const Size(800, 1800);
       tester.view.devicePixelRatio = 1;

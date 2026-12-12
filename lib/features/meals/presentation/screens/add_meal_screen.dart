@@ -57,6 +57,9 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
 
   /// A time picked here; until then an entry keeps its own, a new one now.
   TimeOfDay? _pickedTime;
+
+  /// Whether it has a time at all: optional, as most meals aren't timed.
+  late bool _hasTime = widget.entry?.timeKnown ?? false;
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _quantityController = TextEditingController();
   final TextEditingController _priceController = TextEditingController();
@@ -1171,16 +1174,29 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
     return Wrap(
       spacing: 8,
       runSpacing: 8,
-      children: [pill(Icons.calendar_today_outlined, DateFormat('EEE d MMM').format(_date), _pickDay), pill(Icons.schedule, time == null ? 'Time not known' : DateFormat.Hm().format(time), _pickTime)],
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        pill(Icons.calendar_today_outlined, DateFormat('EEE d MMM').format(_date), _pickDay),
+        pill(time == null ? Icons.add : Icons.schedule, time == null ? 'Add time' : DateFormat.Hm().format(time), _pickTime),
+        if (time != null)
+          IconButton(
+            tooltip: 'No time',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: () => setState(() {
+              _hasTime = false;
+              _pickedTime = null;
+            }),
+          ),
+      ],
     );
   }
 
-  /// The time shown: as picked, else the entry's (if known), else now.
+  /// The time shown: as picked, else the entry's; null when it has none.
   DateTime? get _shownTime {
+    if (!_hasTime) return null;
     if (_pickedTime case final t?) return atTimeOfDay(_date, t.hour, t.minute);
-    if (widget.entry case final e?) return e.timeKnown ? e.time : null;
-    final now = DateTime.now();
-    return atTimeOfDay(_date, now.hour, now.minute);
+    return widget.entry?.time;
   }
 
   Future<void> _pickDay() async {
@@ -1196,8 +1212,13 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
 
   Future<void> _pickTime() async {
     final shown = _shownTime;
-    final picked = await showTimeWheel(context, title: 'Eaten at', initial: shown == null ? const TimeOfDay(hour: 12, minute: 0) : TimeOfDay.fromDateTime(shown));
-    if (picked != null && mounted) setState(() => _pickedTime = picked);
+    final picked = await showTimeWheel(context, title: 'Eaten at', initial: TimeOfDay.fromDateTime(shown ?? DateTime.now()));
+    if (picked != null && mounted) {
+      setState(() {
+        _pickedTime = picked;
+        _hasTime = true;
+      });
+    }
   }
 
   /// How many, with − and + either side.
@@ -1457,7 +1478,8 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
         foodItemId: foodItemId,
         currency: widget.entry?.currency ?? 'SGD',
         rawText: widget.entry?.rawText,
-        timeKnown: main?.timeKnown ?? (_pickedTime != null || (widget.entry?.timeKnown ?? true)),
+        // Untimed meals still keep when they were logged, for their order.
+        timeKnown: main?.timeKnown ?? _hasTime,
         healthTags: plateDecides ? plateTags : (_rememberTags ? null : tags),
         kind: main == null || _kind == MealKind.drink ? _kind : main.kind,
         alcohol: _kind == MealKind.drink && _alcohol,
