@@ -78,6 +78,22 @@ void main() {
     await tester.pumpAndSettle();
     final checkin = await CheckinRepository(db).forDay(today);
     expect((checkin?.energy, checkin?.stress, checkin?.focus), (1, -2, null));
+
+    // Tapping the chosen one again takes it off; the others stay.
+    await tester.tap(find.bySemanticsLabel('Energy a bit higher'));
+    await tester.pumpAndSettle();
+    final cleared = await CheckinRepository(db).forDay(today);
+    expect((cleared?.energy, cleared?.stress), (null, -2));
+  });
+
+  testWidgets('tapping the day’s mood again clears it', (tester) async {
+    await pump(tester, const TodayScreen());
+    final scrollable = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.bySemanticsLabel('Mood good'), 200, scrollable: scrollable);
+    await tapVisible(tester, find.bySemanticsLabel('Mood good'));
+    expect((await db.getMoodEntryByDate(today))?.moodLevel, 4);
+    await tapVisible(tester, find.bySemanticsLabel('Mood good'));
+    expect(await db.getMoodEntryByDate(today), isNull);
   });
 
   testWidgets('a good moment is saved and shown on the day', (tester) async {

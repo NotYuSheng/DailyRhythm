@@ -91,8 +91,15 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     final moments = ref.watch(momentsProvider(day)).value ?? const <JournalEntry>[];
     final tags = {for (final t in ref.watch(allTagsProvider).value ?? const <Tag>[]) t.id: t.name};
 
-    Future<void> saveCheckin({int? energy, int? stress, int? focus}) async {
-      await CheckinRepository(ref.read(databaseProvider)).update(day, energy: energy, stress: stress, focus: focus);
+    /// Sets one rating, or takes it off when [value] is null.
+    Future<void> saveCheckin(String field, int? value) async {
+      await CheckinRepository(ref.read(databaseProvider)).update(
+        day,
+        energy: field == 'energy' ? value : null,
+        stress: field == 'stress' ? value : null,
+        focus: field == 'focus' ? value : null,
+        clear: {if (value == null) field},
+      );
       invalidateGardenDay(ref, day);
     }
 
@@ -147,15 +154,38 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
               mood: mood?.moodLevel,
               isToday: isToday,
               onMood: (level) async {
-                // Change only the level: the day's mood notes stay.
-                await ref.read(databaseProvider).upsertMoodEntry(
-                      MoodEntry(date: day, timestamp: DateTime.now(), moodLevel: level, emoji: mood?.emoji ?? '', notes: mood?.notes),
+                final db = ref.read(databaseProvider);
+                if (level == null) {
+                  // Tapped again: no mood for the day. A note written with
+                  // it goes too, so ask first.
+                  final current = mood;
+                  if (current?.id == null) return;
+                  if ((current!.notes ?? '').trim().isNotEmpty) {
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (context) => AlertDialog(
+                        title: const Text('Clear the mood?'),
+                        content: Text('Its note goes too: “${current.notes!.trim()}”'),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep')),
+                          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Clear')),
+                        ],
+                      ),
                     );
+                    if (ok != true) return;
+                  }
+                  await db.deleteMoodEntry(current.id!);
+                } else {
+                  // Change only the level: the day's mood notes stay.
+                  await db.upsertMoodEntry(
+                    MoodEntry(date: day, timestamp: DateTime.now(), moodLevel: level, emoji: mood?.emoji ?? '', notes: mood?.notes),
+                  );
+                }
                 invalidateDayLog(ref, day);
               },
-              onEnergy: (v) => saveCheckin(energy: v),
-              onStress: (v) => saveCheckin(stress: v),
-              onFocus: (v) => saveCheckin(focus: v),
+              onEnergy: (v) => saveCheckin('energy', v),
+              onStress: (v) => saveCheckin('stress', v),
+              onFocus: (v) => saveCheckin('focus', v),
             ),
             const SizedBox(height: 16),
             const TidyPrompt(),

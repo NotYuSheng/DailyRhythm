@@ -19,6 +19,7 @@ class CheckinRepository {
 
   /// Changes only the given fields of [day]'s check-in, keeping the rest of
   /// what is stored, so quick successive edits can't undo each other.
+  /// [clear] names ratings to take off: 'energy', 'stress', 'focus'.
   Future<DayCheckin> update(
     DateTime day, {
     int? energy,
@@ -26,6 +27,7 @@ class CheckinRepository {
     int? focus,
     String? plantOverride,
     bool clearPlant = false,
+    Set<String> clear = const {},
   }) async {
     final db = await _db.database;
     final date = dayOf(day).toIso8601String();
@@ -34,9 +36,9 @@ class CheckinRepository {
       final current = rows.isEmpty ? null : DayCheckin.fromMap(rows.first);
       final next = DayCheckin(
         date: dayOf(day),
-        energy: energy ?? current?.energy,
-        stress: stress ?? current?.stress,
-        focus: focus ?? current?.focus,
+        energy: clear.contains('energy') ? null : energy ?? current?.energy,
+        stress: clear.contains('stress') ? null : stress ?? current?.stress,
+        focus: clear.contains('focus') ? null : focus ?? current?.focus,
         plantOverride: clearPlant ? null : plantOverride ?? current?.plantOverride,
       );
       await txn.insert('day_checkins', next.toMap()..['date'] = date, conflictAlgorithm: ConflictAlgorithm.replace);
