@@ -8,7 +8,11 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
-import '../../../core/theme/app_theme.dart';
+import 'package:forui/forui.dart';
+
+import '../../../shared/widgets/ui/ui.dart';
+import '../../../shared/widgets/ui/when_pills.dart';
+import '../../garden/presentation/garden_style.dart';
 import '../../../shared/services/database/database_provider.dart';
 import '../../../shared/utils/date_utils.dart';
 import '../../ai/data/ai_providers.dart';
@@ -347,118 +351,197 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     });
   }
 
+  /// Each kind of fix: its icon and colour.
+  static (IconData, DayTone) _look(String type) => switch (type) {
+        TidyFix.kindType => (Icons.cookie_outlined, DayTone.food),
+        TidyFix.splitType => (Icons.call_split, DayTone.food),
+        TidyFix.sideType => (Icons.rice_bowl_outlined, DayTone.food),
+        TidyFix.quantityType => (Icons.numbers, DayTone.food),
+        TidyFix.placeType => (Icons.storefront_outlined, DayTone.food),
+        TidyFix.rideType => (Icons.local_taxi_outlined, DayTone.ride),
+        TidyFix.renameType => (Icons.drive_file_rename_outline, DayTone.tag),
+        _ => (Icons.sell_outlined, DayTone.tag),
+      };
+
+  /// A section's heading: icon, title with its count, a line under it, and
+  /// an action on the right.
+  Widget _heading(IconData icon, DayTone tone, String title, int count, {String? note, Widget? action}) {
+    final c = context.theme.colors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          UiIconTile(icon, color: tone.ink(context), tint: tone.tint(context), size: 32),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text.rich(
+                  TextSpan(text: title, children: [TextSpan(text: '  $count', style: uiText(14, FontWeight.w500, c.mutedForeground))]),
+                  style: uiText(15, FontWeight.w700, c.foreground),
+                ),
+                if (note != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(note, style: uiText(12, FontWeight.w400, c.mutedForeground))),
+              ],
+            ),
+          ),
+          ?action,
+        ],
+      ),
+    );
+  }
+
+  /// "Old → new", the new part in the kind's colour.
+  Widget _change(String label, Color ink) {
+    final c = context.theme.colors;
+    final at = label.indexOf(' → ');
+    if (at < 0) return Text(label, style: uiText(14, FontWeight.w500, c.foreground));
+    return Text.rich(
+      TextSpan(
+        text: label.substring(0, at),
+        children: [
+          TextSpan(text: ' → ', style: TextStyle(color: c.mutedForeground)),
+          TextSpan(text: label.substring(at + 3), style: TextStyle(color: ink, fontWeight: FontWeight.w600)),
+        ],
+      ),
+      style: uiText(14, FontWeight.w500, c.foreground),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final c = context.theme.colors;
     final ai = ref.watch(aiClientProvider);
     final report = _report;
     final busy = _progress != null;
     final date = DateFormat.yMMMd();
+    final small = uiText(12, FontWeight.w400, c.mutedForeground);
     final rows = <Widget>[
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(AppTheme.spacePulse3),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      UiCard(
+        title: 'Check entries from',
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Text('Entries from', style: theme.textTheme.titleMedium),
-              const SizedBox(height: AppTheme.spacePulse2),
-              Wrap(
-                spacing: AppTheme.spacePulse2,
-                runSpacing: AppTheme.spacePulse2,
-                children: [
-                  for (final (r, label) in [(_Range.lastMonth, 'Last month'), (_Range.thisMonth, 'This month'), (_Range.threeMonths, 'Last 3 months'), (_Range.all, 'All time')])
-                    ChoiceChip(
-                      label: Text(label),
-                      selected: _range == r,
-                      onSelected: busy
-                          ? null
-                          : (_) => setState(() {
-                              _setRange(r);
-                              _report = null;
-                            }),
-                    ),
-                  ChoiceChip(
-                    label: Text(_range == _Range.custom ? '${date.format(_start)} – ${date.format(_end)}' : 'Pick dates…'),
-                    selected: _range == _Range.custom,
-                    onSelected: busy ? null : (_) => _pickRange(),
-                  ),
-                ],
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Ask my AI too'),
-                subtitle: Text(
-                  ai == null ? 'Set up the AI assistant in Me > Connections to find snacks, two foods in one name and brands' : 'Finds snacks, two foods in one name and brands. Sends only the foods’ names',
+              for (final (r, label) in [(_Range.lastMonth, 'Last month'), (_Range.thisMonth, 'This month'), (_Range.threeMonths, 'Last 3 months'), (_Range.all, 'All time')])
+                UiChoice(
+                  label: label,
+                  selected: _range == r,
+                  tint: DayTone.tag.tint(context),
+                  ink: DayTone.tag.ink(context),
+                  onSelected: (_) {
+                    if (busy) return;
+                    setState(() {
+                      _setRange(r);
+                      _report = null;
+                    });
+                  },
                 ),
-                value: _askAi && ai != null,
-                onChanged: ai == null || busy ? null : (v) => setState(() => _askAi = v),
+              UiChoice(
+                label: _range == _Range.custom ? '${date.format(_start)} – ${date.format(_end)}' : 'Pick dates…',
+                selected: _range == _Range.custom,
+                tint: DayTone.tag.tint(context),
+                ink: DayTone.tag.ink(context),
+                avatar: const Icon(Icons.date_range, size: 16),
+                onSelected: (_) => busy ? null : _pickRange(),
               ),
-              Wrap(
-                spacing: AppTheme.spacePulse2,
-                runSpacing: AppTheme.spacePulse1,
-                children: [
-                  FilledButton.icon(onPressed: busy ? null : _check, icon: const Icon(Icons.search), label: const Text('Check')),
-                  TextButton.icon(onPressed: busy ? null : _loadFile, icon: const Icon(Icons.file_open_outlined), label: const Text('Load suggestions')),
-                ],
-              ),
-              if (_progress case final p?) ...[
-                const SizedBox(height: AppTheme.spacePulse2),
-                Row(
-                  children: [
-                    const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                    const SizedBox(width: 10),
-                    Expanded(child: Text(p)),
-                    if (_log.isNotEmpty) TextButton(onPressed: _stop ? null : () => setState(() => _stop = true), child: Text(_stop ? 'Stopping…' : 'Stop')),
-                  ],
-                ),
-              ],
-              if (_log.isNotEmpty) ...[
-                const SizedBox(height: AppTheme.spacePulse2),
-                Row(
-                  children: [
-                    Text('AI log', style: theme.textTheme.titleSmall),
-                    const Spacer(),
-                    TextButton(onPressed: () => setState(() => _showLog = !_showLog), child: Text(_showLog ? 'Hide' : 'Show')),
-                  ],
-                ),
-                if (_showLog) _LogView(lines: _log),
-              ],
             ],
           ),
-        ),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            secondary: UiIconTile(Icons.auto_awesome_outlined, color: DayTone.body.ink(context), tint: DayTone.body.tint(context), size: 32),
+            title: Text('Ask my AI too', style: uiText(14, FontWeight.w600, c.foreground)),
+            subtitle: Text(
+              ai == null ? 'Set up the AI assistant in Me > Connections to find snacks, two foods in one name and brands' : 'Finds snacks, two foods in one name and brands. Sends only the foods’ names',
+              style: small,
+            ),
+            value: _askAi && ai != null,
+            onChanged: ai == null || busy ? null : (v) => setState(() => _askAi = v),
+          ),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            onPressed: busy ? null : _check,
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            icon: const Icon(Icons.search),
+            label: const Text('Check'),
+          ),
+          if (_progress case final p?) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                const SizedBox(width: 10),
+                Expanded(child: Text(p, style: uiText(13, FontWeight.w400, c.foreground))),
+                if (_log.isNotEmpty) TextButton(onPressed: _stop ? null : () => setState(() => _stop = true), child: Text(_stop ? 'Stopping…' : 'Stop')),
+              ],
+            ),
+          ],
+          if (_log.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Text('AI log', style: uiText(13, FontWeight.w600, c.foreground)),
+                const Spacer(),
+                TextButton(onPressed: () => setState(() => _showLog = !_showLog), child: Text(_showLog ? 'Hide' : 'Show')),
+              ],
+            ),
+            if (_showLog) _LogView(lines: _log),
+          ],
+        ],
       ),
     ];
     final items = <Widget>[];
+    void panel(List<Widget> children) => items.add(Padding(padding: const EdgeInsets.only(top: 12), child: UiCard(children: children)));
     if (_flagged.isNotEmpty) {
-      items.add(
-        ListTile(
-          leading: const Icon(Icons.flag),
-          title: Text('Flagged by you (${_flagged.length})', style: theme.textTheme.titleMedium),
-        ),
-      );
+      final children = <Widget>[_heading(Icons.flag_outlined, DayTone.gift, 'Flagged by you', _flagged.length)];
       _paged(
         'flagged',
         _flagged,
-        items,
+        children,
         build: (page) => [
           for (final m in page)
             ListTile(
               dense: true,
-              title: Text(m.name),
-              subtitle: Text('${date.format(m.date)} · ${m.flag!.isEmpty ? 'Flagged' : m.flag}'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(m.name, style: uiText(14, FontWeight.w500, c.foreground)),
+              subtitle: Text('${date.format(m.date)} · ${m.flag!.isEmpty ? 'Flagged' : m.flag}', style: small),
               onTap: busy ? null : () => _openFlagged(m),
               trailing: IconButton(icon: const Icon(Icons.check), tooltip: 'Mark fixed', onPressed: busy ? null : () => _markFixed(m)),
             ),
         ],
       );
+      panel(children);
     }
     if (report != null) {
       if (report.isEmpty) {
         items.add(
           Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text('Nothing to tidy. Nice.', style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              children: [
+                UiIconTile(Icons.check, color: DayTone.move.ink(context), tint: DayTone.move.tint(context), size: 48),
+                const SizedBox(height: 12),
+                Text('Nothing to tidy. Nice.', style: uiText(16, FontWeight.w600, c.foreground), textAlign: TextAlign.center),
+              ],
+            ),
+          ),
+        );
+      }
+      if (report.fixes.isNotEmpty || report.flags.isNotEmpty) {
+        final n = report.fixes.length;
+        items.add(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 18, 4, 0),
+            child: Text(
+              [
+                if (n > 0) '$n ${n == 1 ? 'suggestion' : 'suggestions'}',
+                if (report.flags.isNotEmpty) '${report.flags.length} worth a look',
+              ].join(' · '),
+              style: uiText(13, FontWeight.w500, c.mutedForeground),
+            ),
           ),
         );
       }
@@ -466,10 +549,19 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
         final ordered = [for (final t in TidyFix.types) ...report.fixes.where((f) => f.type == t)];
         items.add(
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppTheme.spacePulse2),
-            child: FilledButton.tonalIcon(onPressed: busy ? null : () => _review(ordered), icon: const Icon(Icons.style_outlined), label: Text('Review one by one (${report.fixes.length})')),
+            padding: const EdgeInsets.only(top: 8),
+            child: FilledButton.icon(
+              onPressed: busy ? null : () => _review(ordered),
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              icon: const Icon(Icons.style_outlined),
+              label: Text('Review one by one (${report.fixes.length})'),
+            ),
           ),
         );
+        items.add(Padding(
+          padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+          child: Text('Or tick the ones that are right below, and apply them together.', style: small, textAlign: TextAlign.center),
+        ));
       }
       for (final type in TidyFix.types) {
         final group = [
@@ -479,33 +571,44 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
         if (group.isEmpty) continue;
         final all = group.every((f) => _picked.contains(f.key));
         final guesses = group.where((f) => f.guess).length;
-        items.add(
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text('${TidyFix.titles[type]} (${group.length})', style: theme.textTheme.titleMedium),
-            subtitle: type == TidyFix.renameType
-                ? const Text('Word order can matter (egg fried rice, fried egg rice): tick the ones that are the same food')
+        final (icon, tone) = _look(type);
+        final children = <Widget>[
+          _heading(
+            icon,
+            tone,
+            TidyFix.titles[type] ?? type,
+            group.length,
+            note: type == TidyFix.renameType
+                ? 'Word order can matter (egg fried rice, fried egg rice): tick the ones that are the same food'
                 : guesses == 0
                 ? null
-                : Text(guesses == group.length ? 'The AI’s guesses: tick the ones you agree with' : '$guesses are the AI’s guesses, not ticked'),
-            trailing: TextButton(
+                : guesses == group.length
+                ? 'The AI’s guesses: tick the ones you agree with'
+                : '$guesses are the AI’s guesses, not ticked',
+            action: TextButton(
               onPressed: busy ? null : () => setState(() => all ? _picked.removeAll(group.map((f) => f.key)) : _picked.addAll(group.map((f) => f.key))),
               child: Text(all ? 'Untick all' : 'Yes to all'),
             ),
           ),
-        );
+        ];
         _paged(
           type,
           group,
-          items,
+          children,
           build: (page) => [
             for (final f in page)
               CheckboxListTile(
                 dense: true,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                activeColor: tone.ink(context),
                 value: _picked.contains(f.key),
                 onChanged: busy ? null : (on) => setState(() => on! ? _picked.add(f.key) : _picked.remove(f.key)),
-                title: Text(f.label),
-                subtitle: Text([if (f.date != null) date.format(f.date!), if (f.guess) 'AI’s guess'].join(' · ')).ifNotEmpty,
+                title: _change(f.label, tone.ink(context)),
+                subtitle: switch ([if (f.date != null) date.format(f.date!), if (f.guess) 'AI’s guess'].join(' · ')) {
+                  '' => null,
+                  final line => Text(line, style: small),
+                },
                 secondary: f.type == TidyFix.placeType
                     ? Row(
                         mainAxisSize: MainAxisSize.min,
@@ -518,34 +621,41 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
               ),
           ],
         );
+        panel(children);
       }
       if (report.flags.isNotEmpty) {
-        items.add(ListTile(title: Text('Worth a look (${report.flags.length})', style: theme.textTheme.titleMedium)));
+        final children = <Widget>[_heading(Icons.visibility_outlined, DayTone.learn, 'Worth a look', report.flags.length, note: 'Nothing to change for sure; open one to check it')];
         _paged(
           'flags',
           report.flags,
-          items,
+          children,
           build: (page) => [
             for (final f in page)
               ListTile(
                 dense: true,
-                title: Text(f.name),
-                subtitle: Text('${date.format(f.date)} · ${f.reason}'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(f.name, style: uiText(14, FontWeight.w500, c.foreground)),
+                subtitle: Text('${date.format(f.date)} · ${f.reason}', style: small),
                 onTap: () => _open(f),
                 trailing: IconButton(icon: const Icon(Icons.close), tooltip: 'Fine as it is', onPressed: () => _dismiss(f.key)),
               ),
           ],
         );
+        panel(children);
       }
     }
     final picked = report == null ? 0 : report.fixes.where((f) => _picked.contains(f.key)).length;
     return Scaffold(
+      backgroundColor: c.background,
       appBar: AppBar(
-        title: Text(widget.title ?? 'Tidy up'),
+        backgroundColor: c.background,
+        scrolledUnderElevation: 0,
+        title: Text(widget.title ?? 'Tidy up', style: uiText(18, FontWeight.w700, c.foreground)),
         actions: [
           PopupMenuButton<void>(
             enabled: !busy,
             itemBuilder: (_) => [
+              PopupMenuItem(onTap: _loadFile, child: const Text('Load suggestions from a file')),
               PopupMenuItem(
                 onTap: () async {
                   final messenger = ScaffoldMessenger.of(context);
@@ -559,11 +669,24 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
         ],
       ),
       body: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(AppTheme.spacePulse3, AppTheme.spacePulse3, AppTheme.spacePulse3, 96),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         itemCount: rows.length + items.length,
         itemBuilder: (context, i) => i < rows.length ? rows[i] : items[i - rows.length],
       ),
-      floatingActionButton: picked == 0 ? null : FloatingActionButton.extended(onPressed: busy ? null : _apply, icon: const Icon(Icons.check), label: Text('Apply $picked')),
+      bottomNavigationBar: picked == 0
+          ? null
+          : SafeArea(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                decoration: BoxDecoration(color: c.card, border: Border(top: BorderSide(color: c.border))),
+                child: FilledButton.icon(
+                  onPressed: busy ? null : _apply,
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                  icon: const Icon(Icons.check),
+                  label: Text('Apply $picked'),
+                ),
+              ),
+            ),
     );
   }
 }
@@ -597,7 +720,3 @@ class _LogView extends StatelessWidget {
   }
 }
 
-extension on Text {
-  /// Null for empty text, so a tile leaves the line out.
-  Text? get ifNotEmpty => (data ?? '').isEmpty ? null : this;
-}

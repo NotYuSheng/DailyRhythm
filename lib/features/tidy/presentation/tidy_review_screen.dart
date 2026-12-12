@@ -2,7 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/theme/app_theme.dart';
+import 'package:forui/forui.dart';
+
+import '../../../shared/widgets/ui/ui.dart';
+import '../../garden/presentation/garden_style.dart';
 import '../../../shared/services/database/database_provider.dart';
 import '../../garden/presentation/widgets/day_log_card.dart';
 import '../../meals/data/models/meal_entry.dart';
@@ -82,34 +85,50 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final c = context.theme.colors;
     final fix = _fix;
     final total = widget.fixes.length;
     return Scaffold(
-      appBar: AppBar(title: Text(fix == null ? 'All done' : '${_index + 1} of $total')),
+      backgroundColor: c.background,
+      appBar: AppBar(
+        backgroundColor: c.background,
+        scrolledUnderElevation: 0,
+        title: Text(fix == null ? 'All done' : 'Review', style: uiText(18, FontWeight.w700, c.foreground)),
+      ),
       body: fix == null
           ? _Done(yes: _yes, no: _no, skipped: _skipped, edited: _edited)
           : ListView(
-              padding: const EdgeInsets.all(AppTheme.spacePulse3),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
               children: [
-                LinearProgressIndicator(value: _index / total),
-                const SizedBox(height: AppTheme.spacePulse3),
-                Text(TidyFix.titles[fix.type] ?? '', style: theme.textTheme.titleMedium),
-                const SizedBox(height: AppTheme.spacePulse2),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(value: _index / total, minHeight: 6, backgroundColor: c.border),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Text('${_index + 1} of $total', style: uiText(13, FontWeight.w600, c.mutedForeground)),
+                  ],
+                ),
+                const SizedBox(height: 16),
                 _FixCard(key: ValueKey(fix.key), fix: fix),
-                const SizedBox(height: AppTheme.spacePulse3),
+                const SizedBox(height: 16),
                 FilledButton.icon(
                   onPressed: _busy ? null : () => _answer(_sayYes),
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                   icon: const Icon(Icons.check),
                   label: const Text('Yes, change it'),
                 ),
-                const SizedBox(height: AppTheme.spacePulse2),
+                const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: _busy ? null : () => _answer(_sayNo),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                   icon: const Icon(Icons.close),
                   label: const Text('No, it’s right as it is'),
                 ),
-                const SizedBox(height: AppTheme.spacePulse2),
+                const SizedBox(height: 8),
                 Row(
                   children: [
                     if (fix.mealId != null)
@@ -148,8 +167,6 @@ class _FixCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     return FutureBuilder<MealEntry?>(
       future: fix.mealId == null ? Future.value(null) : ref.read(databaseProvider).getMealEntry(fix.mealId!),
       builder: (context, snap) {
@@ -162,26 +179,59 @@ class _FixCard extends ConsumerWidget {
           if (m != null) m.isSide ? 'a side' : 'a ${m.kind}',
         ];
         final change = fix.label.contains(' → ') ? fix.label.substring(fix.label.indexOf(' → ') + 3) : fix.label;
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(AppTheme.spacePulse3),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Now', style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant)),
-                Text(fix.name ?? '', style: theme.textTheme.titleLarge),
-                if (details.isNotEmpty) Text(details.join(' · '), style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
-                const SizedBox(height: AppTheme.spacePulse3),
-                Text('Suggested', style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant)),
-                Text(change, style: theme.textTheme.titleLarge?.copyWith(color: scheme.primary)),
-                const SizedBox(height: AppTheme.spacePulse2),
-                Chip(
-                  avatar: Icon(fix.guess ? Icons.auto_awesome_outlined : Icons.rule, size: 16),
-                  label: Text(fix.guess ? 'The AI’s guess' : 'Found by a rule'),
-                  visualDensity: VisualDensity.compact,
+        final c = context.theme.colors;
+        final tone = fix.type == TidyFix.rideType ? DayTone.ride : fix.type == TidyFix.renameType || fix.type == TidyFix.brandType ? DayTone.tag : DayTone.food;
+        Widget label(String text) => Text(text.toUpperCase(), style: uiText(11, FontWeight.w600, c.mutedForeground).copyWith(letterSpacing: 0.6));
+        return UiPanel(
+          padding: EdgeInsets.zero,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(TidyFix.titles[fix.type] ?? '', style: uiText(14, FontWeight.w600, tone.ink(context)))),
+                    UiBadge(fix.guess ? 'The AI’s guess' : 'Found by a rule', color: fix.guess ? DayTone.body.ink(context) : c.mutedForeground),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              Divider(height: 1, color: c.border),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    label('Now'),
+                    const SizedBox(height: 4),
+                    Text(fix.name ?? '', style: uiText(20, FontWeight.w700, c.foreground)),
+                    if (details.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [for (final d in details) Text(d, style: uiText(13, FontWeight.w400, c.mutedForeground))],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                decoration: BoxDecoration(
+                  color: tone.tint(context),
+                  borderRadius: const BorderRadius.vertical(bottom: Radius.circular(17)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [Icon(Icons.arrow_downward, size: 14, color: tone.ink(context)), const SizedBox(width: 4), label('Suggested')]),
+                    const SizedBox(height: 4),
+                    Text(change, style: uiText(20, FontWeight.w700, tone.ink(context))),
+                  ],
+                ),
+              ),
+            ],
           ),
         );
       },
@@ -196,7 +246,7 @@ class _Done extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final c = context.theme.colors;
     final lines = [
       if (yes > 0) '$yes changed',
       if (edited > 0) '$edited fixed by you',
@@ -209,11 +259,17 @@ class _Done extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('All looked over', style: theme.textTheme.headlineSmall, textAlign: TextAlign.center),
+          Center(child: UiIconTile(Icons.check, color: DayTone.move.ink(context), tint: DayTone.move.tint(context), size: 56)),
+          const SizedBox(height: 16),
+          Text('All looked over', style: uiText(20, FontWeight.w700, c.foreground), textAlign: TextAlign.center),
           const SizedBox(height: 8),
-          Text(lines.isEmpty ? 'Nothing answered.' : lines.join('\n'), style: theme.textTheme.bodyLarge, textAlign: TextAlign.center),
+          Text(lines.isEmpty ? 'Nothing answered.' : lines.join('\n'), style: uiText(15, FontWeight.w400, c.mutedForeground, height: 1.5), textAlign: TextAlign.center),
           const SizedBox(height: 24),
-          FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Back to the list')),
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            child: const Text('Back to the list'),
+          ),
         ],
       ),
     );

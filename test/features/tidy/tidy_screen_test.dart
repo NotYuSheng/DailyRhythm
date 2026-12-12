@@ -67,13 +67,13 @@ void main() {
     await tester.pumpWidget(ProviderScope(child: MaterialApp(home: TidyScreen(start: day, end: day))));
     await settle(tester);
     await tester.scrollUntilVisible(find.textContaining('Quantity: it was two'), 200, scrollable: find.byType(Scrollable).first);
-    expect(find.text('Flagged by you (1)'), findsOneWidget);
+    expect(find.text('Flagged by you  1', findRichText: true), findsOneWidget);
     expect(find.textContaining('Quantity: it was two'), findsOneWidget);
     await tester.ensureVisible(find.byTooltip('Mark fixed'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Mark fixed'));
     await settle(tester);
-    expect(find.text('Flagged by you (1)'), findsNothing);
+    expect(find.text('Flagged by you  1', findRichText: true), findsNothing);
     expect((await tester.runAsync(() => db.getMealEntry(id!)))!.flag, isNull);
   });
 
@@ -133,9 +133,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Check'));
     await settle(tester);
-    await tester.scrollUntilVisible(find.text('Snacks and drinks, not meals (30)'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(find.text('Snacks and drinks, not meals  30', findRichText: true), 200, scrollable: find.byType(Scrollable).first);
     final more = find.text('Show 5 more (5 left)');
     await tester.scrollUntilVisible(more, 300);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -150));
+    await tester.pumpAndSettle();
     await tester.tap(more);
     await tester.pumpAndSettle();
     expect(more, findsNothing);
