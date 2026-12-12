@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:forui/forui.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../features/garden/presentation/screens/garden_month_screen.dart';
 import '../../features/garden/presentation/screens/garden_today_screen.dart';
@@ -9,6 +10,8 @@ import '../../shared/services/database/database_provider.dart';
 import '../../features/metrics/presentation/screens/metrics_screen.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
 import '../../features/whats_new/whats_new_screen.dart';
+import 'app_nav_bar.dart';
+import 'log_sheet.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -42,43 +45,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     SettingsScreen(),
   ];
 
+  static const _tabs = [
+    AppTab('Today', FLucideIcons.house),
+    AppTab('Journal', FLucideIcons.bookOpen),
+    AppTab('Insights', FLucideIcons.chartNoAxesColumn),
+    AppTab('Me', FLucideIcons.userRound),
+  ];
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       // Keeps each tab's state (such as the day being viewed) when switching.
       body: IndexedStack(index: _currentIndex, children: _screens),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _currentIndex,
-        onDestinationSelected: (index) {
-          // Metrics stays alive in the stack; refresh it for anything
+      bottomNavigationBar: AppNavBar(
+        tabs: _tabs,
+        index: _currentIndex,
+        onAdd: () => showLogSheet(context, ref),
+        onTab: (index) {
+          // Insights stays alive in the stack; refresh it for anything
           // logged since.
           if (index == 2 && _currentIndex != 2) invalidateMetrics(ref);
-          setState(() {
-            _currentIndex = index;
-          });
+          setState(() => _currentIndex = index);
         },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.local_florist_outlined),
-            selectedIcon: Icon(Icons.local_florist),
-            label: 'Today',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.grid_view_outlined),
-            selectedIcon: Icon(Icons.grid_view),
-            label: 'Garden',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.analytics_outlined),
-            selectedIcon: Icon(Icons.analytics),
-            label: 'Metrics',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings),
-            label: 'Settings',
-          ),
-        ],
       ),
     );
   }

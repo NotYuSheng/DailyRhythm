@@ -55,7 +55,7 @@ void main() {
         expect(tester.takeException(), isNull, reason: 'Today tab threw while rendering');
         expect(find.text('Today\u2019s plant'), findsOneWidget);
 
-        for (final tab in ['Garden', 'Metrics', 'Settings', 'Today']) {
+        for (final tab in ['Journal', 'Insights', 'Me', 'Today']) {
           await tester.tap(find.text(tab).last);
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: '$tab tab threw while rendering');
@@ -69,6 +69,7 @@ void main() {
         for (final icon in tester.widgetList<Icon>(find.byType(Icon))) {
           final color = icon.color ?? IconTheme.of(tester.element(find.byWidget(icon))).color!;
           if (color.a < 0.5) continue; // disabled/decorative
+          if (color == theme.colorScheme.onPrimary) continue; // sits on an accent button, not the page
           expect(_contrast(color, background), greaterThan(3), reason: '${icon.icon} is hard to see');
         }
       });

@@ -1,4 +1,7 @@
+import 'dart:ui' show Tristate;
+
 import 'package:daily_rhythm/core/theme/app_theme.dart';
+import 'package:daily_rhythm/core/theme/palette.dart';
 import 'package:daily_rhythm/core/theme/theme_provider.dart';
 import 'package:daily_rhythm/features/settings/presentation/screens/settings_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -35,5 +38,24 @@ void main() {
     }
     expect(find.text('Light from 7am, dark from 7pm'), findsOneWidget);
     expect((await SharedPreferences.getInstance()).getString('theme_mode'), Appearance.time.name);
+  });
+
+  testWidgets('Colour offers every palette and remembers the one picked', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await openTestDatabase();
+    addTearDown(closeTestDatabase);
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(theme: AppTheme.lightTheme, home: const SettingsScreen())));
+    await tester.pumpAndSettle();
+    final teal = find.bySemanticsLabel('Teal colour');
+    await tester.scrollUntilVisible(teal, 200, scrollable: find.byType(Scrollable).first);
+    for (final p in AppPalette.values) {
+      expect(find.bySemanticsLabel('${p.label} colour'), findsOneWidget);
+    }
+    await tester.ensureVisible(teal);
+    await tester.pumpAndSettle();
+    await tester.tap(teal, warnIfMissed: true);
+    await tester.pumpAndSettle();
+    expect((await SharedPreferences.getInstance()).getString('palette'), 'teal');
+    expect(tester.getSemantics(teal).flagsCollection.isSelected, Tristate.isTrue);
   });
 }

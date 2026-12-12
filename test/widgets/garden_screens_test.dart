@@ -359,18 +359,29 @@ void main() {
     await tester.scrollUntilVisible(find.text('≈650 kcal · Health 2/5 · fried'), 200, scrollable: find.byType(Scrollable).first);
   });
 
-  testWidgets('app opens on Today; Garden, Metrics and Settings are tabs', (tester) async {
+  testWidgets('app opens on Today; Journal, Insights and Me are tabs, and + logs something', (tester) async {
     tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await tester.pumpWidget(const ProviderScope(child: DailyRhythmApp()));
     await tester.pumpAndSettle();
     expect(find.text('Today\u2019s plant'), findsOneWidget);
-    expect(find.text('Journal'), findsNothing);
+    for (final tab in ['Today', 'Journal', 'Insights', 'Me']) {
+      expect(find.bySemanticsLabel(tab), findsOneWidget, reason: '$tab is a tab');
+    }
 
-    await tester.tap(find.text('Garden').last);
+    await tester.tap(find.text('Journal').last);
     await tester.pumpAndSettle();
     expect(find.textContaining(' garden'), findsOneWidget);
     expect(find.byTooltip('Back to today'), findsNothing, reason: 'a tab has nothing to go back to');
+
+    await tester.tap(find.bySemanticsLabel('Log something'));
+    await tester.pumpAndSettle();
+    for (final kind in ['Food or drink', 'Exercise', 'Sleep', 'Moment', 'Learning', 'Spending']) {
+      expect(find.text(kind), findsOneWidget);
+    }
+    await tester.tap(find.text('Food or drink'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AddMealScreen), findsOneWidget);
   });
 
   testWidgets('the arrows step through days, and edits go to the day shown', (tester) async {

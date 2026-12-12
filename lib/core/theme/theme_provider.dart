@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'palette.dart';
+
 /// How the app picks light or dark.
 enum Appearance {
   system('System'),
@@ -77,3 +79,27 @@ final themeModeProvider = Provider<ThemeMode>((ref) {
       return Appearance.isDaytime(now) ? ThemeMode.light : ThemeMode.dark;
   }
 });
+
+/// The colour theme the user picked, saved on the phone. Ocean until they
+/// pick another.
+class PaletteNotifier extends Notifier<AppPalette> {
+  static const String _key = 'palette';
+
+  @override
+  AppPalette build() {
+    _load();
+    return AppPalette.fallback;
+  }
+
+  Future<void> _load() async {
+    final saved = (await SharedPreferences.getInstance()).getString(_key);
+    if (saved != null) state = AppPalette.byName(saved);
+  }
+
+  Future<void> set(AppPalette palette) async {
+    state = palette;
+    await (await SharedPreferences.getInstance()).setString(_key, palette.name);
+  }
+}
+
+final paletteProvider = NotifierProvider<PaletteNotifier, AppPalette>(PaletteNotifier.new);

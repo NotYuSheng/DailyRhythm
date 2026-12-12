@@ -15,6 +15,7 @@ const releaseNotes = [
   ReleaseNote(
     '1.3.0',
     [
+      'A new look is starting: the bar at the bottom is Today, Journal, Insights and Me, with a + to log anything. Pick a colour in Me > Colour.',
       'Meals, snacks and sides: a side sits under its meal, so a meal’s average cost counts the whole plate.',
       'Foods can say what they come with. Swap a side (corn instead of fries) or leave it out, and the calories and health follow.',
       'How it was made: less sugar, no butter, less rice and more, each moving calories and health a little.',
