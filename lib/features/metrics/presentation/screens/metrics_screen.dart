@@ -16,6 +16,7 @@ import '../widgets/period_overview_section.dart';
 import '../widgets/weight_section.dart';
 import '../widgets/weekly_guide_section.dart';
 import '../widgets/glance_section.dart';
+import '../widgets/days_list.dart';
 
 import 'package:forui/forui.dart';
 import '../../../../shared/widgets/ui/ui.dart';
@@ -272,13 +273,17 @@ class _MetricsScreenState extends ConsumerState<MetricsScreen> {
               for (final activity in varied)
                 Padding(
                   padding: const EdgeInsets.only(top: AppTheme.spacePulse2),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(activity.tagName, style: uiText(14, FontWeight.w700, colors.ink))),
-                      Text('${activity.count} ${activity.count == 1 ? 'day' : 'days'}', style: uiText(14, FontWeight.w700, colors.ink)),
-                      const SizedBox(width: AppTheme.spacePulse2),
-                      Text('${activity.percentage.toStringAsFixed(0)}%', style: uiText(12, FontWeight.w700, colors.muted)),
-                    ],
+                  child: ExpandableDays(
+                    days: activity.days,
+                    header: Row(
+                      children: [
+                        Expanded(child: Text(activity.tagName, style: uiText(14, FontWeight.w700, colors.ink))),
+                        Text('${activity.count} ${activity.count == 1 ? 'day' : 'days'}', style: uiText(14, FontWeight.w700, colors.ink)),
+                        const SizedBox(width: AppTheme.spacePulse2),
+                        Text('${activity.percentage.toStringAsFixed(0)}%', style: uiText(12, FontWeight.w700, colors.muted)),
+                        const SizedBox(width: 4),
+                      ],
+                    ),
                   ),
                 ),
             ],

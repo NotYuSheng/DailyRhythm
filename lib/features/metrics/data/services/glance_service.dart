@@ -2,6 +2,7 @@ import '../../../../shared/models/spending_entry.dart';
 import '../../../../shared/services/database/database_service.dart';
 import '../../../../shared/utils/date_utils.dart';
 import '../models/metric_data.dart';
+import 'level_report.dart';
 import 'metrics_service.dart';
 
 /// A period at a glance, each against the period before (null for all
@@ -21,7 +22,20 @@ class Glance {
     this.cabRidesBefore,
     this.cabReasons = const {},
     this.eventSpend = 0,
+    this.days = 1,
+    this.daysBefore,
   });
+
+  /// Days the period covers so far (cut at today), and the whole period
+  /// before; counts are compared as rates, so months of different lengths
+  /// and a month still going compare fairly.
+  final int days;
+  final int? daysBefore;
+
+  double get exercisePerWeek => exerciseDays / days * 7;
+  double? get exercisePerWeekBefore => exerciseDaysBefore == null || daysBefore == null ? null : exerciseDaysBefore! / daysBefore! * 7;
+  double get foodPerDay => foodSpend / days;
+  double? get foodPerDayBefore => foodSpendBefore == null || daysBefore == null ? null : foodSpendBefore! / daysBefore!;
 
   /// Average hours asleep a night; null when no nights.
   final double? sleepHours, sleepHoursBefore;
@@ -55,7 +69,12 @@ class GlanceService {
   Future<Glance> glanceFor(DateRange range) async {
     final first = range.isAllTime ? await _db.firstLoggedDay() : null;
     final current = DateRange(start: dayOf(first ?? range.start), end: dayOf(range.end), label: range.label);
-    final before = range.isAllTime ? null : _before(current);
+    // The calendar period before (all of last month), not the same number
+    // of days just before.
+    final before = switch (previousPeriod(range)) {
+      final p? => DateRange(start: dayOf(p.start), end: dayOf(p.end), label: p.label),
+      null => null,
+    };
     final metrics = MetricsService(_db);
     final sleep = await metrics.calculateSleepMetrics(current, previousRange: before);
     final mood = await metrics.calculateMoodMetrics(current, previousRange: before);
@@ -75,14 +94,9 @@ class GlanceService {
       cabRidesBefore: then?.cabRides,
       cabReasons: now.reasons,
       eventSpend: now.events,
+      days: current.end.difference(current.start).inDays + 1,
+      daysBefore: before == null ? null : before.end.difference(before.start).inDays + 1,
     );
-  }
-
-  /// The same number of days just before [r].
-  static DateRange _before(DateRange r) {
-    final days = r.end.difference(r.start).inDays + 1;
-    final end = DateTime(r.start.year, r.start.month, r.start.day - 1);
-    return DateRange(start: DateTime(end.year, end.month, end.day - days + 1), end: end, label: 'Before');
   }
 
   Future<({int exerciseDays, double food, double cabSpend, int cabRides, Map<String, int> reasons, double events})> _counts(DateRange r) async {

@@ -166,6 +166,7 @@ class MetricsService {
         count: days.length,
         percentage: share * 100,
         everyday: tagged.length >= ActivityMetrics.everydayMinDays && share >= ActivityMetrics.everydayShare,
+        days: days.toList()..sort(),
       ));
     }
 

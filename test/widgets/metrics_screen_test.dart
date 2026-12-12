@@ -16,6 +16,9 @@ import 'package:daily_rhythm/shared/services/database/repositories/spending_repo
 import 'package:daily_rhythm/features/journal/data/models/journal_entry.dart';
 import 'package:daily_rhythm/shared/services/database/repositories/journal_repository.dart';
 
+import 'package:daily_rhythm/shared/models/activity_entry.dart';
+import 'package:daily_rhythm/features/tags/data/models/tag.dart';
+
 import '../helpers/test_database.dart';
 
 void main() {
@@ -215,6 +218,55 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(TodayScreen), findsOneWidget);
+  });
+
+  testWidgets('a top activity opens to its days, and a day opens', (tester) async {
+    stillGarden(tester);
+    final db = await openTestDatabase();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final yesterday = today.subtract(const Duration(days: 1));
+    // All time: both days are in it, whatever today is.
+    final swim = await db.createTag(Tag(name: 'Swimming', emoji: 'tag', category: 'Activity'));
+    for (final d in [today, yesterday]) {
+      await db.createActivityEntry(ActivityEntry(date: d, timestamp: d, tagId: swim));
+    }
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(theme: AppTheme.lightTheme, home: const MetricsScreen())));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Swimming'), 300, scrollable: find.byType(Scrollable).first);
+    final label = DateFormat('EEE d MMM y').format(yesterday);
+    expect(find.text(label), findsNothing);
+    await tester.tap(find.text('Swimming'));
+    await tester.pumpAndSettle();
+    expect(find.text(DateFormat('EEE d MMM y').format(today)), findsOneWidget);
+    await tester.ensureVisible(find.text(label));
+    await tester.tap(find.text(label));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(TodayScreen), findsOneWidget);
+  });
+
+  testWidgets('exercise compares days a week with the whole period before', (tester) async {
+    stillGarden(tester);
+    final db = await openTestDatabase();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    // Two days in last year's December (31 days): 0.5 a week.
+    final lastYear = now.year - 1;
+    for (final d in [DateTime(lastYear, 12, 3), DateTime(lastYear, 12, 20)]) {
+      await db.createExerciseEntry(ExerciseEntry(date: d, timestamp: d, type: ExerciseType.run, distance: 3, duration: const Duration(minutes: 20)));
+    }
+    await db.createExerciseEntry(ExerciseEntry(date: today, timestamp: today, type: ExerciseType.run, distance: 3, duration: const Duration(minutes: 20)));
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(theme: AppTheme.lightTheme, home: const MetricsScreen())));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Year'));
+    await tester.pumpAndSettle();
+    final days = DateTime(now.year, now.month, now.day).difference(DateTime(now.year)).inDays + 1;
+    final rate = (1 / days * 7).toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
+    final before = (2 / 365 * 7).toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
+    expect(find.text('$rate a week, $before last year'), findsOneWidget);
   });
 
   testWidgets('Metrics shows weight with its change; it is logged on Today', (tester) async {

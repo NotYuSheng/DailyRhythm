@@ -141,12 +141,16 @@ class ActivityFrequency {
   /// Used on so many days that it says little about any one of them.
   final bool everyday;
 
+  /// The days it was used, oldest first.
+  final List<DateTime> days;
+
   ActivityFrequency({
     required this.tagName,
     required this.emoji,
     required this.count,
     required this.percentage,
     this.everyday = false,
+    this.days = const [],
   });
 }
 

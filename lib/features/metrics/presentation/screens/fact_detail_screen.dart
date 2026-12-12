@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../garden/presentation/garden_style.dart';
 import '../../../today/presentation/today_screen.dart';
 import '../../data/services/fun_facts_service.dart';
+import '../widgets/days_list.dart';
 import '../../../../shared/widgets/ui/ui.dart';
 
 /// How a fact's list is ordered.
@@ -131,7 +132,7 @@ class _Row extends StatelessWidget {
     final date = row.date;
     // A label that is itself a date doesn't need the date again.
     final sub = [?row.sub, if (date != null && !row.label.contains(DateFormat('y').format(date))) _date.format(date)].join(' · ');
-    return ListTile(
+    final tile = ListTile(
       minTileHeight: 52,
       title: Text(row.label, style: uiText(15, FontWeight.w600, colors.ink)),
       subtitle: sub.isEmpty ? null : Text(sub, style: uiText(13, FontWeight.w600, colors.muted)),
@@ -139,6 +140,20 @@ class _Row extends StatelessWidget {
       onTap: date == null
           ? null
           : () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => TodayScreen(day: date))),
+    );
+    // More than one day: the row opens to list them.
+    if (date != null || row.dates.isEmpty) return tile;
+    return Padding(
+      padding: const EdgeInsets.only(right: 12),
+      child: ExpandableDays(
+        header: ListTile(
+          minTileHeight: 52,
+          title: Text(row.label, style: uiText(15, FontWeight.w600, colors.ink)),
+          subtitle: sub.isEmpty ? null : Text(sub, style: uiText(13, FontWeight.w600, colors.muted)),
+          trailing: row.valueText == null ? null : Text(row.valueText!, style: uiText(15, FontWeight.w600, colors.leaf)),
+        ),
+        days: row.dates,
+      ),
     );
   }
 }
