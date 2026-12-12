@@ -196,6 +196,42 @@ void main() {
     expect(Places.isPlace('Fillet o fish'), isFalse);
     expect(Places.isPlace('Wok Hey', also: ['Wok Hey']), isTrue);
   });
+  test('a dropped connection is tried again; if it stays down, what came back is kept', () async {
+    TidyService.retryWaits = const [Duration.zero, Duration.zero];
+    addTearDown(() => TidyService.retryWaits = const [Duration(seconds: 5), Duration(seconds: 15), Duration(seconds: 45)]);
+    for (var i = 0; i < 70; i++) {
+      await meal('Food $i', minute: i % 60, hour: 8 + i ~/ 60);
+    }
+    String answer(String user) => jsonEncode([for (final _ in user.split('\n')) {'kind': 'drink', 'parts': [], 'brand': null}]);
+    var calls = 0;
+    // Fails once, then answers the first batch; then the connection is gone.
+    final ai = _FakeAi((user) {
+      calls++;
+      if (calls == 1 || calls > 2) throw const AiException('Couldn’t reach the AI (Connection reset).', canRetry: true);
+      return answer(user);
+    });
+    final lines = <String>[];
+    final fixes = await tidy.askAi(ai, day, day, log: lines.add);
+    expect(fixes.length, 20, reason: 'the first batch came back');
+    expect(lines, contains('Foods 1–20: failed: Couldn’t reach the AI (Connection reset). Trying again in 0 s…'));
+    expect(lines.last, startsWith('Three batches in a row failed'));
+
+    // Back online: only the rest is asked.
+    final asked = <int>[];
+    final back = _FakeAi((user) {
+      asked.add(user.split('\n').length);
+      return answer(user);
+    });
+    expect((await tidy.askAi(back, day, day)).length, 70);
+    expect(asked, [20, 20, 10]);
+
+    // A refused key stops at once, keeping what there is.
+    await TidyService.forgetAnswers();
+    lines.clear();
+    final refused = _FakeAi((_) => throw const AiException('The provider refused the API key.'));
+    expect(await tidy.askAi(refused, day, day, log: lines.add), isEmpty);
+    expect(lines.last, 'Foods 1–20: The provider refused the API key. Stopping; what came back is kept.');
+  });
 }
 
 

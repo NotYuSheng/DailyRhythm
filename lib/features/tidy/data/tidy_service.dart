@@ -220,6 +220,7 @@ class TidyService {
     names.removeWhere(answers.containsKey);
     const size = 20;
     log?.call(asked > 0 && names.isEmpty ? 'Nothing new to ask.' : '${names.length} different foods to ask about, $size at a time.');
+    var skippedInARow = 0;
     for (var i = 0; i < names.length; i += size) {
       if (stopped?.call() ?? false) {
         log?.call('Stopped after $i foods. Keeping what came back.');
@@ -229,10 +230,29 @@ class TidyService {
       final range = 'Foods ${i + 1}–${i + batch.length}';
       progress?.call(i, names.length);
       log?.call('$range: asking…');
+      final String reply;
       final watch = Stopwatch()..start();
       try {
-        final reply = await ai.complete(system: _prompt, user: batch.join('\n'), quick: true);
-        final secs = (watch.elapsedMilliseconds / 1000).toStringAsFixed(1);
+        reply = await _ask(ai, batch, range, log: log, stopped: stopped);
+      } on AiException catch (e) {
+        if (!e.canRetry) {
+          log?.call('$range: ${e.message} Stopping; what came back is kept.');
+          break;
+        }
+        skippedInARow++;
+        if (skippedInARow >= 3) {
+          log?.call('Three batches in a row failed, so the connection seems down. Stopping; what came back is kept. Check again later to carry on.');
+          break;
+        }
+        log?.call('$range: skipped for now; the next check asks again.');
+        continue;
+      } on _Stopped {
+        log?.call('Stopped after $i foods. Keeping what came back.');
+        break;
+      }
+      skippedInARow = 0;
+      final secs = (watch.elapsedMilliseconds / 1000).toStringAsFixed(1);
+      try {
         final match = RegExp(r'\[.*\]', dotAll: true).firstMatch(reply);
         final list = match == null ? null : jsonDecode(match.group(0)!);
         if (list is List && list.length == batch.length) {
@@ -253,9 +273,6 @@ class TidyService {
         }
       } on FormatException {
         log?.call('$range: the reply wasn’t readable; skipped.');
-      } catch (e) {
-        log?.call('$range: failed: ${e.toString().split('\n').first}');
-        rethrow;
       }
     }
     progress?.call(names.length, names.length);
@@ -279,6 +296,33 @@ class TidyService {
       }
     }
     return [for (final f in fixes) if (!skip.contains(f.key)) f];
+  }
+
+  /// How long to wait before each retry of a batch that failed in a way
+  /// that may pass: a dropped connection, a timeout, a busy provider.
+  static List<Duration> retryWaits = const [Duration(seconds: 5), Duration(seconds: 15), Duration(seconds: 45)];
+
+  /// Asks about one batch, trying again after [retryWaits] when it fails in
+  /// a way that may pass.
+  static Future<String> _ask(AiClient ai, List<String> batch, String range, {void Function(String)? log, bool Function()? stopped}) async {
+    for (var attempt = 0;; attempt++) {
+      try {
+        return await ai.complete(system: _prompt, user: batch.join('\n'), quick: true, timeout: const Duration(seconds: 90));
+      } on AiException catch (e) {
+        if (!e.canRetry || attempt >= retryWaits.length) {
+          log?.call('$range: failed: ${e.message}');
+          rethrow;
+        }
+        final wait = retryWaits[attempt];
+        log?.call('$range: failed: ${e.message} Trying again in ${wait.inSeconds} s…');
+        // Waits in steps, so Stop doesn't wait out the whole delay.
+        final until = DateTime.now().add(wait);
+        while (DateTime.now().isBefore(until)) {
+          if (stopped?.call() ?? false) throw const _Stopped();
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        }
+      }
+    }
   }
 
   /// What an answer suggests for [name], in a line, or null for nothing.
@@ -410,4 +454,8 @@ class TidyService {
     if (foodId == null) return;
     await txn.rawDelete('DELETE FROM food_items WHERE id = ? AND NOT EXISTS (SELECT 1 FROM meal_entries WHERE food_item_id = ?)', [foodId, foodId]);
   }
+}
+
+class _Stopped implements Exception {
+  const _Stopped();
 }
