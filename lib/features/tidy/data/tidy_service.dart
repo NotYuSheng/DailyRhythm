@@ -11,6 +11,7 @@ import '../../ai/data/ai_client.dart';
 import '../../meals/data/models/food_item.dart';
 import '../../meals/data/models/meal_entry.dart';
 import '../../meals/domain/drinks.dart';
+import '../../meals/domain/places.dart';
 import '../domain/tidy_item.dart';
 
 typedef TidyProgress = void Function(int done, int total);
@@ -122,6 +123,7 @@ class TidyService {
       (byDay[dayOf(m.date)] ??= []).add(m);
     }
     final hasSides = {for (final m in meals) ?m.sideOf};
+    final brands = {for (final f in foods.values) ?f.brand};
     for (final day in byDay.values) {
       for (final (i, m) in day.indexed) {
         final food = foods[m.foodItemId];
@@ -129,6 +131,10 @@ class TidyService {
         if (!m.isSide && !hasSides.contains(m.id) && _sideLike.hasMatch(m.name)) {
           final main = _mainFor(m, day);
           if (main != null) fixes.add(TidyFix.side(mealId: m.id!, name: m.name, date: m.date, mainId: main.id!, mainName: main.name));
+        }
+        // Only the restaurant, no dish.
+        if (!m.placeOnly && !m.isSide && !hasSides.contains(m.id) && !Drinks.isDrink(m.name) && Places.isPlace(m.name, also: brands)) {
+          fixes.add(TidyFix.place(mealId: m.id!, name: m.name, date: m.date));
         }
         final withDrink = m.isSide || hasSides.contains(m.id) ? null : drinkIn(m.name);
         if (withDrink != null) {
@@ -187,7 +193,9 @@ class TidyService {
   Future<List<TidyFix>> askAi(AiClient ai, DateTime start, DateTime end, {TidyProgress? progress, void Function(String line)? log, bool Function()? stopped}) async {
     final meals = [for (final m in await _meals(start, end)) if (!m.isSide) m];
     final hasSides = {for (final m in await _meals(start, end)) ?m.sideOf};
-    final names = {for (final m in meals) m.name}.toList();
+    final brands = {for (final f in await CatalogRepository(_db).searchFoods('', limit: 1 << 20)) ?f.brand};
+    // A place has no dish to ask about.
+    final names = {for (final m in meals) if (!m.placeOnly && !Places.isPlace(m.name, also: brands)) m.name}.toList();
     final foods = {for (final f in await CatalogRepository(_db).searchFoods('', limit: 1 << 20)) f.name.toLowerCase(): f};
     final answers = <String, Map<String, dynamic>>{};
     const size = 20;
@@ -348,6 +356,9 @@ class TidyService {
             await txn.update('meal_entries', {'name': fix.parts.first, 'food_item_id': food, 'quantity': fix.count}, where: 'id = ?', whereArgs: [meal.id]);
             if (meal.foodItemId != food) await _dropUnusedFood(txn, meal.foodItemId);
           });
+          applied++;
+        case TidyFix.placeType when meal != null && !meal.placeOnly:
+          await db.update('meal_entries', {'place_only': 1}, where: 'id = ?', whereArgs: [meal.id]);
           applied++;
         case TidyFix.sideType when meal != null && !meal.isSide:
           final main = await db.query('meal_entries', where: 'id = ? AND side_of IS NULL', whereArgs: [fix.mainId]);

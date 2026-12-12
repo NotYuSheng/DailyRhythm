@@ -204,6 +204,22 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     });
   }
 
+  /// Opens a suggestion's entry to fix it by hand; the suggestion goes, as
+  /// the entry may no longer fit it.
+  Future<void> _openFix(TidyFix fix) async {
+    final entry = await ref.read(databaseProvider).getMealEntry(fix.mealId!);
+    if (entry == null || !mounted) return;
+    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => AddMealScreen(entry: entry)));
+    if (!mounted) return;
+    invalidateDayLog(ref, entry.date);
+    final r = _report;
+    if (r == null) return;
+    setState(() {
+      _picked.remove(fix.key);
+      _report = TidyReport(fixes: [for (final f in r.fixes) if (f.key != fix.key) f], flags: r.flags);
+    });
+  }
+
   Future<void> _open(TidyFlag flag) async {
     final db = ref.read(databaseProvider);
     final entry = await db.getMealEntry(flag.mealId);
@@ -346,7 +362,12 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
             onChanged: busy ? null : (on) => setState(() => on! ? _picked.add(f.key) : _picked.remove(f.key)),
             title: Text(f.label),
             subtitle: f.date == null ? null : Text(date.format(f.date!)),
-            secondary: IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismiss(f.key)),
+            secondary: f.type == TidyFix.placeType
+                ? Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(icon: const Icon(Icons.edit_outlined), tooltip: 'Add what you had', onPressed: busy ? null : () => _openFix(f)),
+                    IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismiss(f.key)),
+                  ])
+                : IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismiss(f.key)),
           ));
         }
       }

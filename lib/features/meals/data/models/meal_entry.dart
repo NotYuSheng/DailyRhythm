@@ -1,3 +1,4 @@
+import '../../domain/places.dart';
 import '../../domain/diet_score.dart';
 import '../../domain/plate.dart';
 
@@ -82,6 +83,11 @@ class MealEntry {
 
   bool get flagged => flag != null;
 
+  /// Only the place is known ("Din Tai Fung"), not what was eaten: its
+  /// calories are a typical meal's unless given, and it isn't scored for
+  /// health.
+  final bool placeOnly;
+
   bool get isSnack => kind == MealKind.snack;
   bool get isDrink => kind == MealKind.drink;
   bool get isSide => sideOf != null;
@@ -108,6 +114,7 @@ class MealEntry {
     this.changes = const [],
     this.mods = const [],
     this.flag,
+    this.placeOnly = false,
   });
 
   // Convert to Map for database
@@ -116,7 +123,7 @@ class MealEntry {
   double? caloriesWith(Map<int, double> foodKcal) =>
       calories?.toDouble() ?? switch (foodKcal[foodItemId]) {
         final kcal? => kcal * quantity,
-        null => null,
+        null => placeOnly ? Places.typicalKcal * quantity : null,
       };
 
   Map<String, dynamic> toMap() {
@@ -141,6 +148,7 @@ class MealEntry {
       'side_of': sideOf,
       'changes': Plate.encodeChanges(changes, mods),
       'flag': flag,
+      'place_only': placeOnly ? 1 : 0,
     };
   }
 
@@ -170,6 +178,7 @@ class MealEntry {
       changes: Plate.decodeChanges(map['changes']),
       mods: Plate.decodeMods(map['changes']),
       flag: map['flag'] as String?,
+      placeOnly: map['place_only'] == 1,
     );
   }
 
@@ -197,6 +206,7 @@ class MealEntry {
     List<String>? mods,
     String? flag,
     bool clearFlag = false,
+    bool? placeOnly,
   }) {
     return MealEntry(
       id: id ?? this.id,
@@ -220,6 +230,7 @@ class MealEntry {
       mods: mods ?? this.mods,
       sideOf: sideOf ?? this.sideOf,
       flag: clearFlag ? null : flag ?? this.flag,
+      placeOnly: placeOnly ?? this.placeOnly,
     );
   }
 }

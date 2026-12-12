@@ -231,7 +231,7 @@ class DayLogCard extends ConsumerWidget {
                         if ([...f.changes.map((c) => c.label), ...f.mods.map((m) => Modifier.labelOf(m).toLowerCase())] case final made when made.isNotEmpty)
                           made.join(', '),
                         if (f.caloriesWith(foodKcal) case final kcal?) approx(kcal),
-                        ?DietScore.describe(f.name, tags: f.healthTags ?? foodTags[f.foodItemId]),
+                        if (f.placeOnly) 'Just the place' else ?DietScore.describe(f.name, tags: f.healthTags ?? foodTags[f.foodItemId]),
                       ].join(' · ').ifEmpty,
                       trailing: f.price == null ? null : formatMoney(f.price!, f.currency),
                       colors: colors,

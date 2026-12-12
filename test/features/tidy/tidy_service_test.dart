@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:daily_rhythm/features/ai/data/ai_client.dart';
 import 'package:daily_rhythm/features/meals/data/models/food_item.dart';
 import 'package:daily_rhythm/features/meals/data/models/meal_entry.dart';
+import 'package:daily_rhythm/features/garden/data/garden_repository.dart';
+import 'package:daily_rhythm/features/meals/domain/diet_score.dart';
+import 'package:daily_rhythm/features/meals/domain/places.dart';
 import 'package:daily_rhythm/features/tidy/data/tidy_service.dart';
 import 'package:daily_rhythm/features/tidy/domain/tidy_item.dart';
 import 'package:daily_rhythm/shared/services/database/database_service.dart';
@@ -163,7 +166,25 @@ void main() {
     expect(batches, 1);
     expect(lines.last, 'Stopped after 20 foods. Keeping what came back.');
   });
+  test('a meal that is only a restaurant becomes a meal there: a typical meal’s calories, not scored', () async {
+    final dtf = await meal('din tai fung', price: 32);
+    await meal('Laksa', hour: 19);
+    await meal('Milo', hour: 15);
+    final fixes = [for (final f in (await tidy.check(day, day)).fixes) if (f.type == TidyFix.placeType) f];
+    expect([for (final f in fixes) f.label], ['din tai fung → a meal there, dish unknown']);
+    await tidy.apply(fixes);
+    final saved = (await db.getMealEntry(dtf))!;
+    expect(saved.placeOnly, isTrue);
+    expect(saved.caloriesWith(const {}), Places.typicalKcal);
+    expect((await tidy.check(day, day)).fixes.where((f) => f.type == TidyFix.placeType), isEmpty);
+    final log = (await GardenRepository(db).logsInRange(day, day)).single;
+    expect(log.diet, DietScore.forDay([('Laksa', null, null), ('Milo', null, null)]), reason: 'not the place');
+    expect(Places.isPlace("McDonald's (Jem)"), isTrue);
+    expect(Places.isPlace('Fillet o fish'), isFalse);
+    expect(Places.isPlace('Wok Hey', also: ['Wok Hey']), isTrue);
+  });
 }
+
 
 class _FakeAi implements AiClient {
   _FakeAi(this.reply);
