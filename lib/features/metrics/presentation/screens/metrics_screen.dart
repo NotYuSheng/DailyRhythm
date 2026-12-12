@@ -106,6 +106,7 @@ class _MetricsScreenState extends ConsumerState<MetricsScreen> {
           parts: const {OverviewPart.days, OverviewPart.bodyTable},
         ),
         EffortSection(range: range),
+        MoveInsightsSection(range: range),
         // The last 7 days against the weekly guide, with advice.
         const WeeklyGuideSection(),
         WeightSection(range: range),
@@ -118,10 +119,12 @@ class _MetricsScreenState extends ConsumerState<MetricsScreen> {
           parts: const {OverviewPart.days, OverviewPart.foodTable},
         ),
         FoodSection(range: range),
+        FoodInsightsSection(range: range),
       ],
       _Area.money => [
         MoneySection(range: range),
         FoodSection(range: range, spending: true),
+        MoneyInsightsSection(range: range),
         PeriodOverviewSection(scale: scale, range: range, parts: const {OverviewPart.moneyTable}),
       ],
     };
