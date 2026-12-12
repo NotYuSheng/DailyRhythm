@@ -75,6 +75,7 @@ dependencies:
   flutter_svg: ^2.3.0
   mobile_scanner: ^7.5.0
   package_info_plus: ^9.0.1
+  wakelock_plus: ^1.5.2
 dev_dependencies:
   flutter_test:
     sdk: flutter

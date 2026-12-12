@@ -25,6 +25,13 @@ class TidyService {
 
   static const _dismissedKey = 'tidy_dismissed';
 
+  /// The AI's answers by food name; the number goes up when the prompt
+  /// changes.
+  static const _answersKey = 'tidy_ai_answers_v1';
+
+  /// Forgets the AI's answers, to ask about every food again.
+  static Future<void> forgetAnswers() async => (await SharedPreferences.getInstance()).remove(_answersKey);
+
   /// Side-like foods, which logged on their own usually belong to a meal.
   static final _sideLike = RegExp(
     r'\b(?:fries|wedges|hash ?browns?|nuggets?|wings?|mc ?wings|coleslaw|corn|onion rings|drink|coke|pepsi|sprite|milo|egg|plain egg|rice|extra rice|bun|bao|soup|salad)\b',
@@ -197,9 +204,22 @@ class TidyService {
     // A place has no dish to ask about.
     final names = {for (final m in meals) if (!m.placeOnly && !Places.isPlace(m.name, also: brands)) m.name}.toList();
     final foods = {for (final f in await CatalogRepository(_db).searchFoods('', limit: 1 << 20)) f.name.toLowerCase(): f};
-    final answers = <String, Map<String, dynamic>>{};
+    // Answers kept from earlier checks, so one cut short picks up where it
+    // stopped; kept per prompt, as a new prompt asks something else.
+    final prefs = await SharedPreferences.getInstance();
+    final kept = switch (prefs.getString(_answersKey)) {
+      final String json => (jsonDecode(json) as Map).cast<String, dynamic>(),
+      null => <String, dynamic>{},
+    };
+    final answers = <String, Map<String, dynamic>>{
+      for (final n in names)
+        if (kept[n] case final Map<String, dynamic> a) n: a,
+    };
+    if (answers.isNotEmpty) log?.call('${answers.length} foods were asked about before; using those answers.');
+    final asked = names.length;
+    names.removeWhere(answers.containsKey);
     const size = 20;
-    log?.call('${names.length} different foods to ask about, $size at a time.');
+    log?.call(asked > 0 && names.isEmpty ? 'Nothing new to ask.' : '${names.length} different foods to ask about, $size at a time.');
     for (var i = 0; i < names.length; i += size) {
       if (stopped?.call() ?? false) {
         log?.call('Stopped after $i foods. Keeping what came back.');
@@ -220,8 +240,10 @@ class TidyService {
           for (final (j, a) in list.indexed) {
             if (a is! Map<String, dynamic>) continue;
             answers[batch[j]] = a;
+            kept[batch[j]] = a;
             if (_describe(batch[j], a) case final note?) notes.add(note);
           }
+          await prefs.setString(_answersKey, jsonEncode(kept));
           log?.call('$range: answered in $secs s, ${notes.isEmpty ? 'nothing to change' : '${notes.length} to look at'}.');
           for (final n in notes) {
             log?.call('  $n');
