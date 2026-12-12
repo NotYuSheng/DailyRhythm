@@ -111,6 +111,33 @@ void main() {
     await db.setMealFlag(id, null);
     expect(await db.flaggedMeals(), isEmpty);
   });
+  test('a meal with its drink in the name splits off the drink, which stays a drink', () async {
+    final fish = await meal('Fillet o fish with milo', price: 6.1);
+    await meal('Fish and chips with coke', hour: 19);
+    await meal('Teh Peng', hour: 15);
+    await meal('Fish and chips', hour: 20);
+    final fixes = (await tidy.check(day, day)).fixes;
+    expect([for (final f in fixes) f.label], unorderedEquals([
+      'Fillet o fish with milo → Fillet O Fish + Milo (drink)',
+      'Teh Peng → a drink',
+      'Fish and chips with coke → Fish and Chips + Coke (drink)',
+    ]));
+    await tidy.apply(fixes);
+    final rows = await db.getMealEntriesByDate(day);
+    final milo = rows.firstWhere((m) => m.name == 'Milo');
+    expect((milo.sideOf, milo.kind), (fish, MealKind.drink));
+    expect((await db.getMealEntry(fish))!.kind, MealKind.meal);
+  });
+
+  test('a drink logged on its own joins its meal as a drink', () async {
+    final burger = await meal('Fillet o fish');
+    final milo = await meal('Milo', minute: 2);
+    final fixes = (await tidy.check(day, day)).fixes;
+    await tidy.apply(fixes);
+    final saved = (await db.getMealEntry(milo))!;
+    expect((saved.sideOf, saved.kind), (burger, MealKind.drink));
+  });
+
 
   test('asking the AI logs each batch as it goes, and stops when asked', () async {
     for (var i = 0; i < 25; i++) {
