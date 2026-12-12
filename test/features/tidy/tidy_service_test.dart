@@ -7,6 +7,8 @@ import 'package:daily_rhythm/features/garden/data/garden_repository.dart';
 import 'package:daily_rhythm/features/meals/domain/diet_score.dart';
 import 'package:daily_rhythm/features/meals/domain/places.dart';
 import 'package:daily_rhythm/features/tidy/data/tidy_service.dart';
+import 'package:daily_rhythm/shared/models/spending_entry.dart';
+import 'package:daily_rhythm/shared/services/database/repositories/spending_repository.dart';
 import 'package:daily_rhythm/features/tidy/domain/tidy_item.dart';
 import 'package:daily_rhythm/shared/services/database/database_service.dart';
 import 'package:daily_rhythm/shared/services/database/repositories/catalog_repository.dart';
@@ -263,6 +265,19 @@ void main() {
     expect((food.name, food.brand, food.lastPrice), ('Coconut Juice Can', 'Pokka', 1.5));
     expect((await CatalogRepository(db).findFood('Can Coconut Juice'))?.name, 'Coconut Juice Can', reason: 'the old name finds it');
     expect([for (final f in (await tidy.check(day, day)).fixes) if (f.type == TidyFix.renameType) f], isEmpty);
+  });
+  test('a cab logged as a meal becomes a cab ride with its fare', () async {
+    final cab = await meal('Cab', hour: 23, price: 11);
+    await meal('Grab', hour: 8);
+    await meal('Fish Ball Noodles Grab', hour: 12, price: 8.8);
+    final fixes = [for (final f in (await tidy.check(day, day)).fixes) if (f.type == TidyFix.rideType) f];
+    expect([for (final f in fixes) f.label], unorderedEquals(['Cab → a cab ride', 'Grab → a cab ride']));
+    await tidy.apply(fixes);
+    expect(await db.getMealEntry(cab), isNull);
+    final rides = await SpendingRepository(db).forDay(day);
+    expect([for (final r in rides) (r.label, r.amount, r.category)], unorderedEquals([('Cab', 11.0, SpendingEntry.cab), ('Grab', 0.0, SpendingEntry.cab)]));
+    expect(rides.firstWhere((r) => r.label == 'Grab').notes, 'Fare not logged');
+    expect((await db.getMealEntriesByDate(day)).single.name, 'Fish Ball Noodles Grab', reason: 'a delivery stays food');
   });
 }
 

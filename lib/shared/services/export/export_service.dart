@@ -292,7 +292,7 @@ class ExportService {
           ],
       ],
       'spending_entries.csv': [
-        ['ID', 'Date', 'Time', 'Label', 'Amount', 'Currency', 'Category', 'Notes', 'Raw Text'],
+        ['ID', 'Date', 'Time', 'Label', 'Amount', 'Currency', 'Category', 'Notes', 'Raw Text', 'Reasons'],
         for (final e in (await db.query('spending_entries', orderBy: 'date, time, id')).map(SpendingEntry.fromMap))
           [
             e.id ?? '',
@@ -304,6 +304,7 @@ class ExportService {
             e.category,
             e.notes ?? '',
             e.rawText ?? '',
+            e.reasons.join(';'),
           ],
       ],
       'health_metrics.csv': [
@@ -867,6 +868,7 @@ class _Importer {
         category: _text(row, 6) ?? SpendingEntry.event,
         notes: _text(row, 7),
         rawText: _text(row, 8),
+        reasons: _text(row, 9)?.split(';') ?? const [],
       ).toMap())
         ..remove('id'),
     ),

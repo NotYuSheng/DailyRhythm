@@ -208,7 +208,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
         ..clear()
         ..addAll([
           for (final f in report.fixes)
-            if (!f.guess && f.type != TidyFix.renameType) f.key,
+            if (!f.guess && f.type != TidyFix.renameType && f.type != TidyFix.rideType) f.key,
         ]);
     });
   }

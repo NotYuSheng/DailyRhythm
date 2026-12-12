@@ -25,6 +25,7 @@ const releaseNotes = [
       'Log your weight on Today. A Time appearance: light by day, dark by night.',
       'Tidy up: look over any dates for snacks, sides, brands, quantities in names and slips, with an offer each month.',
       'A meal logged as just the restaurant ("Din Tai Fung") can say so: it counts as a typical meal there and isn’t scored for health. Tidy up finds them.',
+      'Cab rides: log the app, the fare and why you took one (running late, raining…). Tidy up moves rides logged as meals.',
       'Something off about an entry? Open it and tap the flag to fix it later. Flagged entries wait in Tidy up.',
     ],
     dataUpdate: 'Entries from before this version are all meals, with sides logged on their own and no brands. Your AI can suggest which were snacks, '

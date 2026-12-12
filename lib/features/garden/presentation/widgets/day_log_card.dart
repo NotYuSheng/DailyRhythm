@@ -24,6 +24,7 @@ import '../../../sleep/data/providers/sleep_providers.dart';
 import '../../../sleep/presentation/screens/add_sleep_screen.dart';
 import '../../../../shared/models/spending_entry.dart';
 import '../../../spending/data/spending_providers.dart';
+import '../../../spending/presentation/add_cab_screen.dart';
 import '../../../spending/presentation/add_spending_screen.dart';
 import '../../../tags/data/models/tag.dart';
 import '../../../tags/data/providers/tag_providers.dart';
@@ -86,7 +87,9 @@ class DayLogCard extends ConsumerWidget {
     final effort = garden?.effort;
     final health = DietScore.levelFor(garden?.diet);
     final activities = ref.watch(activityEntriesProvider(day)).value ?? const <ActivityEntry>[];
-    final spending = ref.watch(spendingProvider(day)).value ?? const <SpendingEntry>[];
+    final allSpending = ref.watch(spendingProvider(day)).value ?? const <SpendingEntry>[];
+    final spending = [for (final e in allSpending) if (!e.isCab) e];
+    final rides = [for (final e in allSpending) if (e.isCab) e];
     final learnt = ref.watch(learningProvider(day)).value ?? const <LearningEntry>[];
     final tags = {for (final t in ref.watch(allTagsProvider).value ?? const <Tag>[]) t.id: t};
     // How each part is going, shown in its own tile.
@@ -323,6 +326,29 @@ class DayLogCard extends ConsumerWidget {
           colors: colors,
           adds: weighed == null,
           onTap: () => logWeight(context, ref, day, existing: weighed, suggested: latestWeight),
+        ),
+        _Tile(
+          tone: DayTone.ride,
+          icon: Icons.local_taxi_outlined,
+          label: 'Cabs',
+          headline: rides.isEmpty ? 'None' : moneyTotals([for (final e in rides) (e.amount, e.currency)]),
+          summary: rides.isEmpty ? 'When you take a cab' : '${rides.length} ${rides.length == 1 ? 'ride' : 'rides'}',
+          colors: colors,
+          adds: true,
+          onTap: () => open(AddCabScreen(date: day)),
+          items: [
+            for (final e in rides)
+              _Item(
+                text: [
+                  e.label,
+                  if (e.time != null) time.format(e.time!),
+                  for (final r in e.reasons) (SpendingEntry.cabReasons[r] ?? r).toLowerCase(),
+                ].join(' · '),
+                trailing: formatMoney(e.amount, e.currency),
+                colors: colors,
+                onTap: () => open(AddCabScreen(entry: e)),
+              ),
+          ],
         ),
         _Tile(
           tone: DayTone.gift,

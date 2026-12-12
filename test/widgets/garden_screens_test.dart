@@ -15,6 +15,8 @@ import 'package:daily_rhythm/shared/models/mood_entry.dart';
 import 'package:daily_rhythm/shared/services/database/database_service.dart';
 import 'package:daily_rhythm/shared/services/database/repositories/checkin_repository.dart';
 import 'package:daily_rhythm/shared/services/database/repositories/journal_repository.dart';
+import 'package:daily_rhythm/shared/models/spending_entry.dart';
+import 'package:daily_rhythm/shared/services/database/repositories/spending_repository.dart';
 import 'package:daily_rhythm/shared/utils/date_utils.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -153,6 +155,24 @@ void main() {
     expect(tester.getTopLeft(sleep).dy, lessThan(tester.getTopLeft(find.text('Meals')).dy));
     expect(tester.getTopLeft(food).dy, greaterThan(tester.getTopLeft(find.text('Meals')).dy));
     expect(find.text('Off track'), findsWidgets);
+  });
+
+  testWidgets('a cab ride logs from Today with its app, fare and why', (tester) async {
+    await pump(tester, const TodayScreen());
+    final cabs = find.text('Cabs');
+    await tester.scrollUntilVisible(cabs, 200, scrollable: find.byType(Scrollable).first);
+    await tapVisible(tester, cabs);
+    expect(find.text('Cab ride'), findsOneWidget);
+    await tester.tap(find.text('Gojek'));
+    await tester.enterText(find.widgetWithText(TextField, 'Fare'), '14.50');
+    await tester.tap(find.text('Raining'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    final ride = (await SpendingRepository(db).forDay(today)).single;
+    expect((ride.label, ride.amount, ride.category, ride.reasons.join()), ('Gojek', 14.5, SpendingEntry.cab, 'rain'));
+    await tester.scrollUntilVisible(find.textContaining('Gojek ·'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.textContaining('raining'), findsOneWidget);
+    expect(find.text('\$14.50'), findsWidgets);
   });
 
   testWidgets('meals on Today can be dragged into another order', (tester) async {
@@ -338,7 +358,7 @@ void main() {
 
     await tester.tap(find.bySemanticsLabel('Log something'));
     await tester.pumpAndSettle();
-    for (final kind in ['Food or drink', 'Exercise', 'Sleep', 'Moment', 'Learning', 'Spending']) {
+    for (final kind in ['Food or drink', 'Exercise', 'Sleep', 'Moment', 'Learning', 'Cab ride', 'Event or gift']) {
       expect(find.text(kind), findsOneWidget);
     }
     await tester.tap(find.text('Food or drink'));

@@ -137,6 +137,10 @@ Additive (`shared/services/database/schema_v26.dart`): `meal_entries.flag` (TEXT
 
 Additive (`shared/services/database/schema_v27.dart`): `meal_entries.place_only` (INTEGER 0/1, default 0): the meal is only the place it was at ("Din Tai Fung"), with no dish. Without calories of its own it counts as a typical meal (`Places.typicalKcal`, 650), and it is left out of the health score. Tidy up suggests it for names that are a known place or a brand of the user's foods. Exported as `Place Only` (last column of `meal_entries.csv`).
 
+## v28
+
+Additive (`shared/services/database/schema_v28.dart`): cab rides are `spending_entries` with `category` `cab`: `label` is the app or company (Grab, Gojek, TADA, Zig, Ryde, Street taxi, or typed), `amount` the fare. New `reasons` (TEXT, comma-separated keys from `SpendingEntry.cabReasons`: late, rain, tired, carrying, others, night, easier) says why a cab was taken. Cabs are left out of events and gifts. Exported as `Reasons` (last column of `spending_entries.csv`, `;`-separated).
+
 ## Export and import
 
 Every table is exported as a CSV in the export zip. New columns go at the end of a
