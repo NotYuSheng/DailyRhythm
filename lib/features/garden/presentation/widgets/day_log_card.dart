@@ -28,6 +28,7 @@ import '../../../spending/presentation/add_spending_screen.dart';
 import '../../../tags/data/models/tag.dart';
 import '../../../tags/data/providers/tag_providers.dart';
 import '../../data/garden_providers.dart';
+import '../../domain/day_feedback.dart';
 import '../../../tags/presentation/tag_icons.dart';
 import '../garden_style.dart';
 import '../../../../shared/widgets/ui/ui.dart';
@@ -88,6 +89,9 @@ class DayLogCard extends ConsumerWidget {
     final spending = ref.watch(spendingProvider(day)).value ?? const <SpendingEntry>[];
     final learnt = ref.watch(learningProvider(day)).value ?? const <LearningEntry>[];
     final tags = {for (final t in ref.watch(allTagsProvider).value ?? const <Tag>[]) t.id: t};
+    // How each part is going, shown in its own tile.
+    final feedback = ref.watch(dayFeedbackProvider(day)).value ?? const <FeedbackLine>[];
+    List<FeedbackLine> about(Set<FeedbackTopic> topics) => [for (final l in feedback) if (topics.contains(l.topic)) l];
 
     Future<void> open(Widget screen) async {
       await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
@@ -176,6 +180,7 @@ class DayLogCard extends ConsumerWidget {
             if (naps > 0) 'nap ${formatHours(naps)}',
           ].join(' · '),
           colors: colors,
+          feedback: about({FeedbackTopic.sleep}),
           onTap: () => open(AddSleepScreen(entry: night, date: day)),
           items: [
             if (bedTonight != null)
@@ -198,6 +203,7 @@ class DayLogCard extends ConsumerWidget {
           summary: meals.isEmpty
               ? 'Breakfast, lunch, dinner, snacks'
               : '$counted${health == null ? '' : ' · health $health/5'}',
+          feedback: about({FeedbackTopic.food, FeedbackTopic.calories}),
           colors: colors,
           adds: true,
           onTap: () => open(AddMealScreen(date: day)),
@@ -376,6 +382,7 @@ class _Tile extends StatelessWidget {
     this.adds = false,
     this.items = const [],
     this.onReorder,
+    this.feedback = const [],
   });
 
   final DayTone tone;
@@ -393,6 +400,9 @@ class _Tile extends StatelessWidget {
   /// When set, the items can be dragged into another order (press and
   /// hold, or use the handle); called with the old and new positions.
   final void Function(int from, int to)? onReorder;
+
+  /// How this part of the day is going, under its header.
+  final List<FeedbackLine> feedback;
 
   @override
   Widget build(BuildContext context) {
@@ -445,6 +455,8 @@ class _Tile extends StatelessWidget {
                 ),
               ),
             ),
+            for (final l in feedback) _FeedbackRow(line: l),
+            if (feedback.isNotEmpty) const SizedBox(height: 6),
             if (items.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
@@ -570,4 +582,45 @@ class _TagChip extends StatelessWidget {
 extension on String {
   /// Null for an empty line, so nothing is shown.
   String? get ifEmpty => isEmpty ? null : this;
+}
+
+/// One line on how part of the day is going: Good, Okay, Off track or So
+/// far, and why.
+class _FeedbackRow extends StatelessWidget {
+  const _FeedbackRow({required this.line});
+
+  final FeedbackLine line;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.theme.colors;
+    final status = switch (line.tone) {
+      FeedbackTone.good => Status.good,
+      FeedbackTone.okay => Status.okay,
+      FeedbackTone.low => Status.low,
+    };
+    final color = line.soFar ? c.mutedForeground : status.color(context);
+    final word = line.soFar
+        ? 'So far'
+        : switch (status) {
+            Status.good => 'Good',
+            Status.okay => 'Okay',
+            Status.low => 'Off track',
+          };
+    final text = line.text;
+    return MergeSemantics(
+      child: Padding(
+        // Lined up with the header's text, past its icon.
+        padding: const EdgeInsets.fromLTRB(66, 2, 14, 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            UiBadge(word, color: color),
+            const SizedBox(width: 8),
+            Expanded(child: Text(text, style: uiText(13, FontWeight.w400, c.foreground))),
+          ],
+        ),
+      ),
+    );
+  }
 }

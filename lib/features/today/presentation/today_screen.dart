@@ -18,7 +18,6 @@ import '../../tags/data/models/tag.dart';
 import '../../tags/data/providers/tag_providers.dart';
 import '../../tidy/presentation/tidy_prompt.dart';
 import 'checkin_card.dart';
-import 'feedback_panel.dart';
 import 'moment_tile.dart';
 
 /// One day: how it went, how sleep and food are going, what was logged,
@@ -158,7 +157,6 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
               onStress: (v) => saveCheckin(stress: v),
               onFocus: (v) => saveCheckin(focus: v),
             ),
-            FeedbackPanel(day: day),
             const SizedBox(height: 16),
             const TidyPrompt(),
             DayLogCard(day: day),
