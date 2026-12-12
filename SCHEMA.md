@@ -129,6 +129,10 @@ Additive (`shared/services/database/schema_v24.dart`): `learning_entries`, somet
 - `meal_entries.alcohol` (INTEGER 0/1, default 0): whether a drink had alcohol. Exported as `Alcohol` (last column of `meal_entries.csv`).
 - Data fix: a side whose source was `free` (used to mean "came with the meal") takes its meal's source. A side with no price came with its meal; one with a price cost extra.
 
+## v26
+
+Additive (`shared/services/database/schema_v26.dart`): `meal_entries.flag` (TEXT, null when not flagged): what the user marked to fix later, as ticked reasons then a note, `Quantity, Sides: two eggs`. Flagged entries are listed in Tidy up until marked fixed. Exported as `Flag` (last column of `meal_entries.csv`).
+
 ## Export and import
 
 Every table is exported as a CSV in the export zip. New columns go at the end of a

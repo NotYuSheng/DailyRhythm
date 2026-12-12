@@ -76,6 +76,12 @@ class MealEntry {
   /// How it was made this time ([Modifier] keys, or typed labels).
   final List<String> mods;
 
+  /// Flagged to tidy up later: what's off ("Quantity, Sides: two eggs");
+  /// null when not flagged.
+  final String? flag;
+
+  bool get flagged => flag != null;
+
   bool get isSnack => kind == MealKind.snack;
   bool get isDrink => kind == MealKind.drink;
   bool get isSide => sideOf != null;
@@ -101,6 +107,7 @@ class MealEntry {
     this.sideOf,
     this.changes = const [],
     this.mods = const [],
+    this.flag,
   });
 
   // Convert to Map for database
@@ -133,6 +140,7 @@ class MealEntry {
       'alcohol': alcohol && kind == MealKind.drink ? 1 : 0,
       'side_of': sideOf,
       'changes': Plate.encodeChanges(changes, mods),
+      'flag': flag,
     };
   }
 
@@ -161,6 +169,7 @@ class MealEntry {
       sideOf: map['side_of'] as int?,
       changes: Plate.decodeChanges(map['changes']),
       mods: Plate.decodeMods(map['changes']),
+      flag: map['flag'] as String?,
     );
   }
 
@@ -186,6 +195,8 @@ class MealEntry {
     int? sideOf,
     List<PlateChange>? changes,
     List<String>? mods,
+    String? flag,
+    bool clearFlag = false,
   }) {
     return MealEntry(
       id: id ?? this.id,
@@ -208,6 +219,7 @@ class MealEntry {
       changes: changes ?? this.changes,
       mods: mods ?? this.mods,
       sideOf: sideOf ?? this.sideOf,
+      flag: clearFlag ? null : flag ?? this.flag,
     );
   }
 }
