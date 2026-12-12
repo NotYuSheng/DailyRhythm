@@ -4,7 +4,7 @@ import '../../meals/domain/drinks.dart';
 /// was a snack, a name that was two foods, a side logged on its own, a
 /// quantity written in the name, a food's brand.
 class TidyFix {
-  const TidyFix._(this.type, {this.mealId, this.name, this.date, this.kind, this.parts = const [], this.mainId, this.mainName, this.brand, this.count});
+  const TidyFix._(this.type, {this.mealId, this.name, this.date, this.kind, this.parts = const [], this.mainId, this.mainName, this.brand, this.count, this.guess = false});
 
   /// Meal [mealId] ([name]) was a [kind].
   const TidyFix.kind({required int mealId, required String name, DateTime? date, required String kind})
@@ -55,6 +55,13 @@ class TidyFix {
   final String? mainName;
   final String? brand;
   final int? count;
+
+  /// Suggested by the AI (or a suggestions file) rather than by a rule:
+  /// likelier to be wrong, so not ticked until the user says yes.
+  final bool guess;
+
+  /// The same suggestion, marked as the AI's.
+  TidyFix asGuess() => TidyFix._(type, mealId: mealId, name: name, date: date, kind: kind, parts: parts, mainId: mainId, mainName: mainName, brand: brand, count: count, guess: true);
 
   /// Identifies it, so a dismissed one isn't offered again.
   String get key => switch (type) {

@@ -295,7 +295,7 @@ class TidyService {
         fixes.add(TidyFix.brand(name: m.name, brand: brand.trim()));
       }
     }
-    return [for (final f in fixes) if (!skip.contains(f.key)) f];
+    return [for (final f in fixes) if (!skip.contains(f.key)) f.asGuess()];
   }
 
   /// How long to wait before each retry of a batch that failed in a way
@@ -361,7 +361,7 @@ class TidyService {
           if ((fix.mealId == null || names[fix.mealId]?.toLowerCase() == fix.name!.toLowerCase()) &&
               (fix.mainId == null || names.containsKey(fix.mainId)) &&
               !skip.contains(fix.key))
-            fix,
+            fix.asGuess(),
     ];
   }
 

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,7 @@ import '../../meals/presentation/screens/add_meal_screen.dart';
 import '../data/tidy_service.dart';
 import '../../meals/data/models/meal_entry.dart';
 import '../domain/tidy_item.dart';
+import 'tidy_review_screen.dart';
 
 /// Looks over a range of entries for what's worth fixing: suggested fixes
 /// to tick and apply, and entries worth a look.
@@ -45,6 +47,26 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
   String? _progress;
   TidyReport? _report;
   final _picked = <String>{};
+
+  /// How many rows each section shows; a page more at a time.
+  static const _page = 25;
+  final _shown = <String, int>{};
+
+  /// The first rows of [section], and a "Show more" row when there are more.
+  List<T> _paged<T>(String section, List<T> rows, List<Widget> items, {required List<Widget> Function(List<T> page) build}) {
+    final shown = math.min(_shown[section] ?? _page, rows.length);
+    final page = rows.sublist(0, shown);
+    items.addAll(build(page));
+    final left = rows.length - shown;
+    if (left > 0) {
+      items.add(
+        Center(
+          child: TextButton.icon(onPressed: () => setState(() => _shown[section] = shown + _page), icon: const Icon(Icons.expand_more), label: Text('Show ${math.min(left, _page)} more ($left left)')),
+        ),
+      );
+    }
+    return page;
+  }
 
   /// What the AI check has done so far, a line each, newest last.
   final _log = <String>[];
@@ -169,16 +191,25 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
 
   static List<TidyFix> _merge(List<TidyFix> a, List<TidyFix> b) {
     final keys = {for (final f in a) f.key};
-    return [...a, for (final f in b) if (keys.add(f.key)) f];
+    return [
+      ...a,
+      for (final f in b)
+        if (keys.add(f.key)) f,
+    ];
   }
 
   void _show(TidyReport report) {
     if (!mounted) return;
     setState(() {
       _report = report;
+      _shown.clear();
+      // The AI's guesses wait for a yes; what a rule found is ticked.
       _picked
         ..clear()
-        ..addAll(report.fixes.map((f) => f.key));
+        ..addAll([
+          for (final f in report.fixes)
+            if (!f.guess) f.key,
+        ]);
     });
   }
 
@@ -200,15 +231,24 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
   Future<void> _apply() async {
     final report = _report;
     if (report == null) return;
-    final fixes = [for (final f in report.fixes) if (_picked.contains(f.key)) f];
-    final left = [for (final f in report.fixes) if (!_picked.contains(f.key)) f];
+    final fixes = [
+      for (final f in report.fixes)
+        if (_picked.contains(f.key)) f,
+    ];
+    final left = [
+      for (final f in report.fixes)
+        if (!_picked.contains(f.key)) f,
+    ];
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _progress = 'Applying…');
     await _keepAwake(true);
     try {
-      final applied = await _service.apply(fixes, progress: (done, total) {
-        if (mounted) setState(() => _progress = 'Applying $done of $total…');
-      });
+      final applied = await _service.apply(
+        fixes,
+        progress: (done, total) {
+          if (mounted) setState(() => _progress = 'Applying $done of $total…');
+        },
+      );
       if (mounted) invalidateDayLog(ref, DateTime.now());
       await _loadFlagged();
       _show(TidyReport(fixes: left, flags: report.flags));
@@ -225,7 +265,39 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     if (r == null || !mounted) return;
     setState(() {
       _picked.remove(key);
-      _report = TidyReport(fixes: [for (final f in r.fixes) if (f.key != key) f], flags: [for (final f in r.flags) if (f.key != key) f]);
+      _report = TidyReport(
+        fixes: [
+          for (final f in r.fixes)
+            if (f.key != key) f,
+        ],
+        flags: [
+          for (final f in r.flags)
+            if (f.key != key) f,
+        ],
+      );
+    });
+  }
+
+  /// Goes through [fixes] one at a time, then drops the answered ones.
+  Future<void> _review(List<TidyFix> fixes) async {
+    final handled = <String>{};
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => TidyReviewScreen(fixes: fixes, handled: handled),
+      ),
+    );
+    final r = _report;
+    if (r == null || !mounted) return;
+    setState(() {
+      _picked.removeAll(handled);
+      _report = TidyReport(
+        fixes: [
+          for (final f in r.fixes)
+            if (!handled.contains(f.key)) f,
+        ],
+        flags: r.flags,
+      );
     });
   }
 
@@ -241,7 +313,13 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     if (r == null) return;
     setState(() {
       _picked.remove(fix.key);
-      _report = TidyReport(fixes: [for (final f in r.fixes) if (f.key != fix.key) f], flags: r.flags);
+      _report = TidyReport(
+        fixes: [
+          for (final f in r.fixes)
+            if (f.key != fix.key) f,
+        ],
+        flags: r.flags,
+      );
     });
   }
 
@@ -289,19 +367,16 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
                 spacing: AppTheme.spacePulse2,
                 runSpacing: AppTheme.spacePulse2,
                 children: [
-                  for (final (r, label) in [
-                    (_Range.lastMonth, 'Last month'),
-                    (_Range.thisMonth, 'This month'),
-                    (_Range.threeMonths, 'Last 3 months'),
-                    (_Range.all, 'All time'),
-                  ])
+                  for (final (r, label) in [(_Range.lastMonth, 'Last month'), (_Range.thisMonth, 'This month'), (_Range.threeMonths, 'Last 3 months'), (_Range.all, 'All time')])
                     ChoiceChip(
                       label: Text(label),
                       selected: _range == r,
-                      onSelected: busy ? null : (_) => setState(() {
-                        _setRange(r);
-                        _report = null;
-                      }),
+                      onSelected: busy
+                          ? null
+                          : (_) => setState(() {
+                              _setRange(r);
+                              _report = null;
+                            }),
                     ),
                   ChoiceChip(
                     label: Text(_range == _Range.custom ? '${date.format(_start)} – ${date.format(_end)}' : 'Pick dates…'),
@@ -313,9 +388,9 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Ask my AI too'),
-                subtitle: Text(ai == null
-                    ? 'Set up the AI assistant in Settings to find snacks, two foods in one name and brands'
-                    : 'Finds snacks, two foods in one name and brands. Sends only the foods’ names'),
+                subtitle: Text(
+                  ai == null ? 'Set up the AI assistant in Settings to find snacks, two foods in one name and brands' : 'Finds snacks, two foods in one name and brands. Sends only the foods’ names',
+                ),
                 value: _askAi && ai != null,
                 onChanged: ai == null || busy ? null : (v) => setState(() => _askAi = v),
               ),
@@ -329,21 +404,24 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
               ),
               if (_progress case final p?) ...[
                 const SizedBox(height: AppTheme.spacePulse2),
-                Row(children: [
-                  const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text(p)),
-                  if (_log.isNotEmpty)
-                    TextButton(onPressed: _stop ? null : () => setState(() => _stop = true), child: Text(_stop ? 'Stopping…' : 'Stop')),
-                ]),
+                Row(
+                  children: [
+                    const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(p)),
+                    if (_log.isNotEmpty) TextButton(onPressed: _stop ? null : () => setState(() => _stop = true), child: Text(_stop ? 'Stopping…' : 'Stop')),
+                  ],
+                ),
               ],
               if (_log.isNotEmpty) ...[
                 const SizedBox(height: AppTheme.spacePulse2),
-                Row(children: [
-                  Text('AI log', style: theme.textTheme.titleSmall),
-                  const Spacer(),
-                  TextButton(onPressed: () => setState(() => _showLog = !_showLog), child: Text(_showLog ? 'Hide' : 'Show')),
-                ]),
+                Row(
+                  children: [
+                    Text('AI log', style: theme.textTheme.titleSmall),
+                    const Spacer(),
+                    TextButton(onPressed: () => setState(() => _showLog = !_showLog), child: Text(_showLog ? 'Hide' : 'Show')),
+                  ],
+                ),
                 if (_showLog) _LogView(lines: _log),
               ],
             ],
@@ -353,60 +431,107 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     ];
     final items = <Widget>[];
     if (_flagged.isNotEmpty) {
-      items.add(ListTile(
-        leading: const Icon(Icons.flag),
-        title: Text('Flagged by you (${_flagged.length})', style: theme.textTheme.titleMedium),
-      ));
-      for (final m in _flagged) {
-        items.add(ListTile(
-          dense: true,
-          title: Text(m.name),
-          subtitle: Text('${date.format(m.date)} · ${m.flag!.isEmpty ? 'Flagged' : m.flag}'),
-          onTap: busy ? null : () => _openFlagged(m),
-          trailing: IconButton(icon: const Icon(Icons.check), tooltip: 'Mark fixed', onPressed: busy ? null : () => _markFixed(m)),
-        ));
-      }
+      items.add(
+        ListTile(
+          leading: const Icon(Icons.flag),
+          title: Text('Flagged by you (${_flagged.length})', style: theme.textTheme.titleMedium),
+        ),
+      );
+      _paged(
+        'flagged',
+        _flagged,
+        items,
+        build: (page) => [
+          for (final m in page)
+            ListTile(
+              dense: true,
+              title: Text(m.name),
+              subtitle: Text('${date.format(m.date)} · ${m.flag!.isEmpty ? 'Flagged' : m.flag}'),
+              onTap: busy ? null : () => _openFlagged(m),
+              trailing: IconButton(icon: const Icon(Icons.check), tooltip: 'Mark fixed', onPressed: busy ? null : () => _markFixed(m)),
+            ),
+        ],
+      );
     }
     if (report != null) {
       if (report.isEmpty) {
-        items.add(Padding(padding: const EdgeInsets.all(24), child: Text('Nothing to tidy. Nice.', style: theme.textTheme.titleMedium, textAlign: TextAlign.center)));
+        items.add(
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text('Nothing to tidy. Nice.', style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
+          ),
+        );
+      }
+      if (report.fixes.isNotEmpty) {
+        final ordered = [for (final t in TidyFix.types) ...report.fixes.where((f) => f.type == t)];
+        items.add(
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppTheme.spacePulse2),
+            child: FilledButton.tonalIcon(onPressed: busy ? null : () => _review(ordered), icon: const Icon(Icons.style_outlined), label: Text('Review one by one (${report.fixes.length})')),
+          ),
+        );
       }
       for (final type in TidyFix.types) {
-        final group = [for (final f in report.fixes) if (f.type == type) f];
+        final group = [
+          for (final f in report.fixes)
+            if (f.type == type) f,
+        ];
         if (group.isEmpty) continue;
         final all = group.every((f) => _picked.contains(f.key));
-        items.add(CheckboxListTile(
-          value: all,
-          onChanged: busy ? null : (on) => setState(() => on! ? _picked.addAll(group.map((f) => f.key)) : _picked.removeAll(group.map((f) => f.key))),
-          title: Text('${TidyFix.titles[type]} (${group.length})', style: theme.textTheme.titleMedium),
-        ));
-        for (final f in group) {
-          items.add(CheckboxListTile(
-            dense: true,
-            value: _picked.contains(f.key),
-            onChanged: busy ? null : (on) => setState(() => on! ? _picked.add(f.key) : _picked.remove(f.key)),
-            title: Text(f.label),
-            subtitle: f.date == null ? null : Text(date.format(f.date!)),
-            secondary: f.type == TidyFix.placeType
-                ? Row(mainAxisSize: MainAxisSize.min, children: [
-                    IconButton(icon: const Icon(Icons.edit_outlined), tooltip: 'Add what you had', onPressed: busy ? null : () => _openFix(f)),
-                    IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismiss(f.key)),
-                  ])
-                : IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismiss(f.key)),
-          ));
-        }
+        final guesses = group.where((f) => f.guess).length;
+        items.add(
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('${TidyFix.titles[type]} (${group.length})', style: theme.textTheme.titleMedium),
+            subtitle: guesses == 0 ? null : Text(guesses == group.length ? 'The AI’s guesses: tick the ones you agree with' : '$guesses are the AI’s guesses, not ticked'),
+            trailing: TextButton(
+              onPressed: busy ? null : () => setState(() => all ? _picked.removeAll(group.map((f) => f.key)) : _picked.addAll(group.map((f) => f.key))),
+              child: Text(all ? 'Untick all' : 'Yes to all'),
+            ),
+          ),
+        );
+        _paged(
+          type,
+          group,
+          items,
+          build: (page) => [
+            for (final f in page)
+              CheckboxListTile(
+                dense: true,
+                value: _picked.contains(f.key),
+                onChanged: busy ? null : (on) => setState(() => on! ? _picked.add(f.key) : _picked.remove(f.key)),
+                title: Text(f.label),
+                subtitle: Text([if (f.date != null) date.format(f.date!), if (f.guess) 'AI’s guess'].join(' · ')).ifNotEmpty,
+                secondary: f.type == TidyFix.placeType
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(icon: const Icon(Icons.edit_outlined), tooltip: 'Add what you had', onPressed: busy ? null : () => _openFix(f)),
+                          IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismiss(f.key)),
+                        ],
+                      )
+                    : IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismiss(f.key)),
+              ),
+          ],
+        );
       }
       if (report.flags.isNotEmpty) {
         items.add(ListTile(title: Text('Worth a look (${report.flags.length})', style: theme.textTheme.titleMedium)));
-        for (final f in report.flags) {
-          items.add(ListTile(
-            dense: true,
-            title: Text(f.name),
-            subtitle: Text('${date.format(f.date)} · ${f.reason}'),
-            onTap: () => _open(f),
-            trailing: IconButton(icon: const Icon(Icons.close), tooltip: 'Fine as it is', onPressed: () => _dismiss(f.key)),
-          ));
-        }
+        _paged(
+          'flags',
+          report.flags,
+          items,
+          build: (page) => [
+            for (final f in page)
+              ListTile(
+                dense: true,
+                title: Text(f.name),
+                subtitle: Text('${date.format(f.date)} · ${f.reason}'),
+                onTap: () => _open(f),
+                trailing: IconButton(icon: const Icon(Icons.close), tooltip: 'Fine as it is', onPressed: () => _dismiss(f.key)),
+              ),
+          ],
+        );
       }
     }
     final picked = report == null ? 0 : report.fixes.where((f) => _picked.contains(f.key)).length;
@@ -434,9 +559,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
         itemCount: rows.length + items.length,
         itemBuilder: (context, i) => i < rows.length ? rows[i] : items[i - rows.length],
       ),
-      floatingActionButton: picked == 0
-          ? null
-          : FloatingActionButton.extended(onPressed: busy ? null : _apply, icon: const Icon(Icons.check), label: Text('Apply $picked')),
+      floatingActionButton: picked == 0 ? null : FloatingActionButton.extended(onPressed: busy ? null : _apply, icon: const Icon(Icons.check), label: Text('Apply $picked')),
     );
   }
 }
@@ -468,4 +591,9 @@ class _LogView extends StatelessWidget {
       ),
     );
   }
+}
+
+extension on Text {
+  /// Null for empty text, so a tile leaves the line out.
+  Text? get ifNotEmpty => (data ?? '').isEmpty ? null : this;
 }
