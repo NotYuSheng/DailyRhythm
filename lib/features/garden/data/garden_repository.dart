@@ -88,7 +88,8 @@ class GardenRepository {
     final eaten = <DateTime, List<(String, double?, List<String>?)>>{};
     for (final r in await db.rawQuery(
       'SELECT m.date, m.name, m.calories, m.quantity, m.health_tags, f.kcal, f.health_tags AS food_tags FROM meal_entries m '
-      'LEFT JOIN food_items f ON f.id = m.food_item_id WHERE m.$inRange',
+      // A meal that's only its place says nothing about how healthy it was.
+      'LEFT JOIN food_items f ON f.id = m.food_item_id WHERE m.place_only = 0 AND m.$inRange',
       args,
     )) {
       final kcal = (r['calories'] as num?)?.toDouble() ?? switch ((r['kcal'] as num?)?.toDouble()) {

@@ -19,6 +19,7 @@ import 'schema_v23.dart';
 import 'schema_v24.dart';
 import 'schema_v25.dart';
 import 'schema_v26.dart';
+import 'schema_v27.dart';
 import '../../../features/sleep/data/models/sleep_entry.dart';
 import '../../models/nap_entry.dart';
 import '../../../features/meals/data/models/meal_entry.dart';
@@ -32,7 +33,7 @@ class DatabaseService {
   static final DatabaseService instance = DatabaseService._init();
   static Database? _database;
 
-  static const int schemaVersion = 26;
+  static const int schemaVersion = 27;
 
   /// Overrides the database file location (e.g. `inMemoryDatabasePath`).
   @visibleForTesting
@@ -286,6 +287,9 @@ class DatabaseService {
     }
     if (oldVersion < 26) {
       await SchemaV26.apply(db);
+    }
+    if (oldVersion < 27) {
+      await SchemaV27.apply(db);
     }
   }
 
@@ -570,6 +574,7 @@ class DatabaseService {
     await SchemaV24.apply(db);
     await SchemaV25.apply(db);
     await SchemaV26.apply(db);
+    await SchemaV27.apply(db);
   }
 
   // ==================== Sleep Entry CRUD ====================

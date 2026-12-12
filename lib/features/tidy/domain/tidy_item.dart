@@ -23,21 +23,25 @@ class TidyFix {
   TidyFix.quantity({required int mealId, required String name, DateTime? date, required String food, required int count})
     : this._(quantityType, mealId: mealId, name: name, date: date, parts: [food], count: count);
 
+  /// Meal [mealId] ([name]) is only the place it was at.
+  const TidyFix.place({required int mealId, required String name, DateTime? date}) : this._(placeType, mealId: mealId, name: name, date: date);
+
   /// Food [name] is from [brand].
   const TidyFix.brand({required String name, required String brand}) : this._(brandType, name: name, brand: brand);
 
-  static const kindType = 'kind', splitType = 'split', sideType = 'side', quantityType = 'quantity', brandType = 'brand';
+  static const kindType = 'kind', splitType = 'split', sideType = 'side', quantityType = 'quantity', placeType = 'place', brandType = 'brand';
 
   /// Applied in this order: kinds, then splits and sides, so sides take
   /// their meal's kind, then quantities, then brands, so a food a split or
   /// a quantity made gets its own.
-  static const types = [kindType, splitType, sideType, quantityType, brandType];
+  static const types = [kindType, splitType, sideType, quantityType, placeType, brandType];
 
   static const titles = {
     kindType: 'Snacks and drinks, not meals',
     splitType: 'Two foods in one name',
     sideType: 'Sides logged on their own',
     quantityType: 'Quantities in the name',
+    placeType: 'Just the place, no dish',
     brandType: 'Brands',
   };
 
@@ -64,6 +68,7 @@ class TidyFix {
     splitType => '$name → ${parts.first} + ${[for (final p in parts.skip(1)) Drinks.isDrink(p) ? '$p (drink)' : p].join(' + ')}',
     sideType => '$name → a side of $mainName',
     quantityType => '$name → $count × ${parts.first}',
+    placeType => '$name → a meal there, dish unknown',
     _ => '$name → $brand',
   };
 
@@ -96,6 +101,7 @@ class TidyFix {
       sideType when meal is int && j['of'] is int => TidyFix.side(mealId: meal, name: name, date: date, mainId: j['of'] as int, mainName: (j['ofName'] as String?) ?? 'its meal'),
       quantityType when meal is int && j['count'] is int && (j['count'] as int) > 1 && j['parts'] is List && (j['parts'] as List).firstOrNull is String =>
         TidyFix.quantity(mealId: meal, name: name, date: date, food: ((j['parts'] as List).first as String).trim(), count: j['count'] as int),
+      placeType when meal is int => TidyFix.place(mealId: meal, name: name, date: date),
       brandType when j['brand'] is String && (j['brand'] as String).trim().isNotEmpty => TidyFix.brand(name: name, brand: (j['brand'] as String).trim()),
       _ => null,
     };

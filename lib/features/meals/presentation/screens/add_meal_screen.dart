@@ -14,6 +14,7 @@ import '../../domain/calorie_estimator.dart';
 import '../../domain/diet_score.dart';
 import '../../domain/modifiers.dart';
 import '../../domain/drinks.dart';
+import '../../domain/places.dart';
 import '../../domain/plate.dart';
 import '../../domain/portion.dart';
 import '../../domain/food_matcher.dart';
@@ -142,6 +143,9 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
   Map<String, int> _yourWords = const {};
   CalorieEstimator _estimator = CalorieEstimator(yourFoods: const [], reference: const []);
   List<FoodChoice> _usual = const [];
+
+  /// Only the place is known, not the dish.
+  late bool _placeOnly = widget.entry?.placeOnly ?? false;
 
   /// What's off about it, to fix later; null when not flagged.
   late String? _flag = widget.entry?.flag;
@@ -897,10 +901,22 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
                       _nameController.selection = TextSelection.collapsed(offset: name.length);
                     }),
                   ),
-                  _buildBrand(),
-                  if (_sideOf == null) _buildPlate(),
-                  _buildMods(),
-                  if (DietScore.describe(text, tags: _currentTags) case final health?) _healthPanel(text, health),
+                  if (_sideOf == null && (_placeOnly || Places.isPlace(text)))
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Just the place'),
+                      subtitle: Text(_placeOnly
+                          ? 'Counted as a typical meal there, about ${Places.typicalKcal.round()} kcal unless you give calories, and not scored for health'
+                          : 'What did you have? Add it, or turn this on if you don’t remember'),
+                      value: _placeOnly,
+                      onChanged: (v) => setState(() => _placeOnly = v),
+                    ),
+                  if (!_placeOnly) ...[
+                    _buildBrand(),
+                    if (_sideOf == null) _buildPlate(),
+                    _buildMods(),
+                    if (DietScore.describe(text, tags: _currentTags) case final health?) _healthPanel(text, health),
+                  ],
                 ],
               ),
             ),
@@ -1305,6 +1321,7 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
         mods: mods,
         sideOf: main?.id,
         flag: _flag,
+        placeOnly: _placeOnly && _sideOf == null,
       );
 
       if (widget.entry == null) {
