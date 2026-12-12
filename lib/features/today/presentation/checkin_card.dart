@@ -6,7 +6,7 @@ import '../../../shared/models/day_checkin.dart';
 import '../../../shared/widgets/ui/ui.dart';
 
 /// How the day went: a mood face, then energy, stress and focus against a
-/// usual day.
+/// usual day. Tapping the chosen one again takes it off (null).
 class CheckinCard extends StatelessWidget {
   const CheckinCard({
     super.key,
@@ -22,10 +22,10 @@ class CheckinCard extends StatelessWidget {
   final DayCheckin? checkin;
   final int? mood;
   final bool isToday;
-  final ValueChanged<int> onMood;
-  final ValueChanged<int> onEnergy;
-  final ValueChanged<int> onStress;
-  final ValueChanged<int> onFocus;
+  final ValueChanged<int?> onMood;
+  final ValueChanged<int?> onEnergy;
+  final ValueChanged<int?> onStress;
+  final ValueChanged<int?> onFocus;
 
   static const moods = [
     (1, 'Awful', FLucideIcons.frown),
@@ -50,7 +50,7 @@ class CheckinCard extends StatelessWidget {
           Row(
             children: [
               for (final (level, word, icon) in moods)
-                Expanded(child: _MoodFace(word: word, icon: icon, selected: mood == level, onTap: () => onMood(level))),
+                Expanded(child: _MoodFace(word: word, icon: icon, selected: mood == level, onTap: () => onMood(mood == level ? null : level))),
             ],
           ),
           const SizedBox(height: 16),
@@ -92,6 +92,7 @@ class _MoodFace extends StatelessWidget {
       button: true,
       selected: selected,
       label: 'Mood ${word.toLowerCase()}',
+      hint: selected ? 'Tap again to clear' : null,
       excludeSemantics: true,
       child: InkResponse(
         onTap: onTap,
@@ -129,7 +130,7 @@ class _RelativeRow extends StatelessWidget {
 
   final String label;
   final int? value;
-  final ValueChanged<int> onChanged;
+  final ValueChanged<int?> onChanged;
 
   static const labelWidth = 92.0;
   static const words = {-2: 'Much lower', -1: 'A bit lower', 0: 'Usual', 1: 'A bit higher', 2: 'Much higher'};
@@ -172,10 +173,11 @@ class _RelativeRow extends StatelessWidget {
                         button: true,
                         selected: value == v,
                         label: '$label ${word.toLowerCase()}',
+                        hint: value == v ? 'Tap again to clear' : null,
                         excludeSemantics: true,
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
-                          onTap: () => onChanged(v),
+                          onTap: () => onChanged(value == v ? null : v),
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 150),
                             margin: const EdgeInsets.symmetric(horizontal: 1.5),
