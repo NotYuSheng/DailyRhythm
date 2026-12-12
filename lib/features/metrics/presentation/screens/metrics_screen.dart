@@ -17,6 +17,7 @@ import '../widgets/weight_section.dart';
 import '../widgets/weekly_guide_section.dart';
 import '../widgets/glance_section.dart';
 import '../widgets/days_list.dart';
+import '../widgets/insights_sections.dart';
 
 import 'package:forui/forui.dart';
 import '../../../../shared/widgets/ui/ui.dart';
@@ -87,12 +88,15 @@ class _MetricsScreenState extends ConsumerState<MetricsScreen> {
         _buildActivityBreakdown(),
       ],
       _Area.sleep => [
+        SleepPatternSection(range: range),
+        SleepLinksSection(range: range),
         PeriodOverviewSection(scale: scale, range: range, metrics: const [YearMetric.sleep], parts: const {OverviewPart.days, OverviewPart.sleep}),
       ],
       _Area.mood => [
         PeriodOverviewSection(scale: scale, range: range, metrics: const [YearMetric.mood, YearMetric.energy], parts: const {OverviewPart.days}),
-        // Mood, energy, stress and focus; tag comparisons; watch.
+        // Mood, energy, stress and focus; what goes with better days; watch.
         DayRatingsSection(range: range),
+        BetterDaysSection(range: range),
       ],
       _Area.exercise => [
         PeriodOverviewSection(
@@ -153,33 +157,29 @@ class _MetricsScreenState extends ConsumerState<MetricsScreen> {
 
   Widget _buildAreaTabs() {
     final colors = GardenColors.of(context);
-    // Five to a row: they fit a phone, and shrink rather than overflow.
-    return Row(
-      children: [
-        for (final (i, area) in _Area.values.indexed) ...[
-          if (i > 0) const SizedBox(width: 6),
-          Expanded(
-            child: ChoiceChip(
-              materialTapTargetSize: MaterialTapTargetSize.padded,
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              labelPadding: const EdgeInsets.symmetric(horizontal: 6),
-              label: SizedBox(
-                width: double.infinity,
-                child: FittedBox(fit: BoxFit.scaleDown, child: Text(area.label, maxLines: 1)),
-              ),
+    // Full size and scrolling sideways, rather than squeezed to fit.
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      clipBehavior: Clip.none,
+      child: Row(
+        children: [
+          for (final (i, area) in _Area.values.indexed) ...[
+            if (i > 0) const SizedBox(width: 6),
+            ChoiceChip(
+              label: Text(area.label),
               selected: area == _area,
               showCheckmark: false,
-              labelStyle: uiText(13, area == _area ? FontWeight.w600 : FontWeight.w500, area == _area ? colors.card : colors.ink),
+              visualDensity: VisualDensity.compact,
+              labelStyle: uiText(14, area == _area ? FontWeight.w600 : FontWeight.w500, area == _area ? colors.card : colors.ink),
               selectedColor: colors.ink,
               backgroundColor: colors.card,
               side: BorderSide(color: area == _area ? colors.ink : context.theme.colors.border),
               shape: const StadiumBorder(),
               onSelected: (_) => setState(() => _area = area),
             ),
-          ),
+          ],
         ],
-      ],
+      ),
     );
   }
 
