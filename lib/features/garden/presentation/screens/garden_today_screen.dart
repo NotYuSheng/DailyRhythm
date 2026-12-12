@@ -17,6 +17,7 @@ import '../../domain/garden_day.dart';
 import '../../domain/plant.dart';
 import '../garden_style.dart';
 import '../widgets/day_log_card.dart';
+import '../widgets/day_feedback_card.dart';
 import '../widgets/garden_chip.dart';
 import '../widgets/moment_sheet.dart';
 import '../widgets/plant_view.dart';
@@ -217,6 +218,7 @@ class _GardenTodayScreenState extends ConsumerState<GardenTodayScreen> {
                 onFocus: (v) => saveCheckin(focus: v),
               ),
               const SizedBox(height: 16),
+              DayFeedbackCard(day: today),
               const TidyPrompt(),
               DayLogCard(day: today),
               const SizedBox(height: 16),
