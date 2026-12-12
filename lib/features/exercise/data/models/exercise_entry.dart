@@ -30,6 +30,10 @@ class ExerciseEntry {
   /// How hard it felt, 1–10 (Borg CR10 RPE); null when not said.
   final int? rpe;
 
+  /// Whether [timestamp]'s time of day was given; when not, it's only when
+  /// it was logged, kept for ordering.
+  final bool timeKnown;
+
   ExerciseEntry({
     this.id,
     required this.date,
@@ -52,6 +56,7 @@ class ExerciseEntry {
     this.exerciseItemId,
     this.rawText,
     this.rpe,
+    this.timeKnown = true,
   });
 
   /// Short description of the amount: "5.0 km", "3×12 @ 20 kg", "40 reps".
@@ -64,7 +69,13 @@ class ExerciseEntry {
       ];
       return parts.isEmpty ? null : parts.join();
     }
-    if (type == ExerciseType.sport) return duration == null || duration!.inMinutes <= 0 ? null : '${duration!.inMinutes} min';
+    if (type == ExerciseType.sport) {
+      final parts = [
+        if (duration != null && duration!.inMinutes > 0) '${duration!.inMinutes} min',
+        if (distance != null) '$distance km',
+      ];
+      return parts.isEmpty ? null : parts.join(' · ');
+    }
     final parts = [
       if (sets != null && reps != null) '$sets×$reps' else if (reps != null) '$reps reps',
       if (weight != null && weight! > 0) '$weight kg',
@@ -95,6 +106,7 @@ class ExerciseEntry {
       'exercise_item_id': exerciseItemId,
       'raw_text': rawText,
       'rpe': rpe,
+      'time_known': timeKnown ? 1 : 0,
     };
   }
 
@@ -142,6 +154,7 @@ class ExerciseEntry {
       exerciseItemId: map['exercise_item_id'] as int?,
       rawText: map['raw_text'] as String?,
       rpe: map['rpe'] as int?,
+      timeKnown: (map['time_known'] as int? ?? 1) != 0,
     );
   }
 
@@ -167,6 +180,7 @@ class ExerciseEntry {
     int? exerciseItemId,
     String? rawText,
     int? rpe,
+    bool? timeKnown,
   }) {
     return ExerciseEntry(
       id: id ?? this.id,
@@ -190,6 +204,7 @@ class ExerciseEntry {
       exerciseItemId: exerciseItemId ?? this.exerciseItemId,
       rawText: rawText ?? this.rawText,
       rpe: rpe ?? this.rpe,
+      timeKnown: timeKnown ?? this.timeKnown,
     );
   }
 }

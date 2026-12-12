@@ -919,7 +919,7 @@ void main() {
       await seedExercises(db);
       await openWeights(tester, AddExerciseScreen(date: pastDay));
       await tester.enterText(_field('Exercise Name'), 'Push Ups');
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Run'));
+      await tester.tap(find.byKey(const ValueKey('type-run')));
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(_field('Exercise Name')).controller!.text, '');
     });
@@ -931,7 +931,7 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(_app(AddExerciseScreen(date: pastDay)));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Sport'));
+      await tester.tap(find.byKey(const ValueKey('type-sport')));
       await tester.pumpAndSettle();
       await tester.enterText(_field('Exercise Name'), 'Badminton');
       await tester.tap(find.text('Save'));
@@ -953,11 +953,11 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(_app(AddExerciseScreen(date: pastDay)));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Sport'));
+      await tester.tap(find.byKey(const ValueKey('type-sport')));
       await tester.pumpAndSettle();
       await tester.enterText(_field('Exercise Name'), 'Badminton');
       await tester.tap(find.widgetWithText(ChoiceChip, '1 h'));
-      expect(find.text('Not said · drag to rate'), findsOneWidget);
+      expect(find.text('Not said · tap the bar to rate'), findsOneWidget);
       tester.widget<Slider>(find.byType(Slider)).onChanged!(9);
       await tester.pump();
       expect(find.textContaining('Barely a word'), findsOneWidget);
@@ -990,6 +990,49 @@ void main() {
       await tester.pumpAndSettle();
       final saved = (await db.getAllExerciseEntries()).single;
       expect((saved.exerciseItemId, saved.rawText), (bench, 'chest day 3x8 60kg'));
+    });
+
+    test('times are typed as min:sec, h:mm:ss or minutes', () {
+      expect(parseClock('29:40'), const Duration(minutes: 29, seconds: 40));
+      expect(parseClock('1:05:30'), const Duration(hours: 1, minutes: 5, seconds: 30));
+      expect(parseClock('30'), const Duration(minutes: 30));
+      expect(parseClock(''), isNull);
+      expect(parseClock('half an hour'), isNull);
+      expect((clockText(const Duration(minutes: 29, seconds: 40)), clockText(const Duration(hours: 1, minutes: 5, seconds: 3))), ('29:40', '1:05:03'));
+    });
+
+    testWidgets('a run: time as min:sec, its pace worked out, and no time of day unless added', (tester) async {
+      tester.view.physicalSize = const Size(800, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(AddExerciseScreen(date: pastDay)));
+      await tester.pumpAndSettle();
+      expect(find.text('Add time'), findsOneWidget);
+      await tester.enterText(_field('Distance (km)'), '5');
+      await tester.enterText(_field('Time'), '27:30');
+      await tester.pump();
+      expect(find.text('Worked out: 5:30 /km. Type to change it.'), findsOneWidget);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final run = (await db.getExerciseEntriesByDate(pastDay)).single;
+      expect((run.distance, run.duration, run.timeKnown), (5.0, const Duration(minutes: 27, seconds: 30), false));
+    });
+
+    testWidgets('a sport can have a distance', (tester) async {
+      tester.view.physicalSize = const Size(800, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(AddExerciseScreen(date: pastDay)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('type-sport')));
+      await tester.pumpAndSettle();
+      await tester.enterText(_field('Exercise Name'), 'Cycling');
+      await tester.tap(find.widgetWithText(ChoiceChip, '1 h'));
+      await tester.enterText(_field('Distance (optional)'), '18');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final ride = (await db.getExerciseEntriesByDate(pastDay)).single;
+      expect((ride.type, ride.duration, ride.distance, ride.amount), (ExerciseType.sport, const Duration(hours: 1), 18.0, '60 min · 18.0 km'));
     });
 
     testWidgets('editing a past entry does not move it to today', (tester) async {

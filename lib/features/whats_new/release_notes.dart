@@ -25,6 +25,7 @@ const releaseNotes = [
       'Log your weight on Today. A Time appearance: light by day, dark by night.',
       'Tidy up: look over any dates for snacks, sides, brands, quantities in names and slips, with an offer each month.',
       'A meal logged as just the restaurant ("Din Tai Fung") can say so: it counts as a typical meal there and isn’t scored for health. Tidy up finds them.',
+      'Add exercise, redone: pick Run, Weights or Sport first; a run\'s time as 29:40 with its pace worked out; − and + for sets and reps; a distance for a ride or swim; change the day, and add a time only if you want.',
       'Add food, tidied: change the day you ate it, add a time only if you want one (its sides move too), see the calories it counts, a − and + for how many, and what\'s in it together in one place.',
       'Sleep, redone: last night from bedtime to waking with how long it was, Now for waking, more of your usual times (weekday or weekend), naps in a tap, and tonight\'s bedtime on its own.',
       'Cab rides: log the app, the fare and why you took one (running late, raining…). Tidy up moves rides logged as meals.',

@@ -194,7 +194,7 @@ class ExportService {
           'ID', 'Date', 'Timestamp', 'Type', 'Run Type', 'Distance',
           'Duration Seconds', 'Pace Seconds', 'Interval Distance Seconds', 'Interval Time Seconds',
           'Rest Time Seconds', 'Interval Count', 'Exercise Name', 'Equipment Type',
-          'Reps', 'Weight', 'Sets', 'Notes', 'Exercise Item', 'Raw Text', 'RPE',
+          'Reps', 'Weight', 'Sets', 'Notes', 'Exercise Item', 'Raw Text', 'RPE', 'Time Known',
         ],
         for (final e in await _db.getAllExerciseEntries())
           [
@@ -219,6 +219,7 @@ class ExportService {
             exerciseNames[e.exerciseItemId] ?? '',
             e.rawText ?? '',
             e.rpe ?? '',
+            e.timeKnown ? 1 : 0,
           ],
       ],
       'task_entries.csv': [
@@ -790,6 +791,7 @@ class _Importer {
         exerciseItemId: _exerciseIds[_text(row, 18)?.toLowerCase()],
         rawText: _text(row, 19),
         rpe: _int(row, 20),
+        timeKnown: (_int(row, 21) ?? 1) != 0,
       ).toMap(),
     ),
     'task_entries.csv': (row) => _add(

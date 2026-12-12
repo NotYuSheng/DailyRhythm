@@ -141,6 +141,10 @@ Additive (`shared/services/database/schema_v27.dart`): `meal_entries.place_only`
 
 Additive (`shared/services/database/schema_v28.dart`): cab rides are `spending_entries` with `category` `cab`: `label` is the app or company (Grab, Gojek, TADA, Zig, Ryde, Street taxi, or typed), `amount` the fare. New `reasons` (TEXT, comma-separated keys from `SpendingEntry.cabReasons`: late, rain, tired, carrying, others, night, easier) says why a cab was taken. Cabs are left out of events and gifts. Exported as `Reasons` (last column of `spending_entries.csv`, `;`-separated).
 
+## v29
+
+Additive (`shared/services/database/schema_v29.dart`): `exercise_entries.time_known` (INTEGER, default 1). 0 means no time of day was given; `timestamp` then only records when it was logged, for ordering. Exported as `Time Known` (last column of `exercise_entries.csv`).
+
 ## Export and import
 
 Every table is exported as a CSV in the export zip. New columns go at the end of a

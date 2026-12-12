@@ -1,8 +1,15 @@
+import 'package:forui/forui.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../garden/presentation/garden_style.dart';
+import '../../../../shared/widgets/forms/time_wheel.dart';
+import '../../../../shared/widgets/ui/ui.dart';
+
 import '../../../../shared/utils/name_case.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../core/theme/app_theme.dart';
+
 import '../../data/models/exercise_entry.dart';
 import '../../data/models/exercise_item.dart';
 import '../../domain/exercise_matcher.dart';
@@ -13,6 +20,28 @@ import '../../../../shared/widgets/forms/effort_slider.dart';
 import '../../data/providers/exercise_providers.dart';
 import '../../../../shared/utils/date_utils.dart';
 import '../../../../shared/widgets/dialogs/delete_confirmation_dialog.dart';
+
+/// A typed time: "29:40" (min:sec), "1:05:30" (h:mm:ss) or "30" (minutes).
+/// Null when empty or not a time.
+Duration? parseClock(String text) {
+  final parts = text.trim().split(RegExp(r'[:.]'));
+  if (parts.length == 1 && parts.first.isEmpty) return null;
+  final n = [for (final p in parts) int.tryParse(p)];
+  if (n.contains(null) || n.length > 3) return null;
+  return switch (n) {
+    [final m] => Duration(minutes: m!),
+    [final m, final sec] => Duration(minutes: m!, seconds: sec!),
+    [final h, final m, final sec] => Duration(hours: h!, minutes: m!, seconds: sec!),
+    _ => null,
+  };
+}
+
+/// [d] as "29:40", or "1:05:30" past an hour.
+String clockText(Duration d) {
+  String two(int v) => v.toString().padLeft(2, '0');
+  final h = d.inHours, m = d.inMinutes % 60, sec = d.inSeconds % 60;
+  return h > 0 ? '$h:${two(m)}:${two(sec)}' : '${d.inMinutes}:${two(sec)}';
+}
 
 class AddExerciseScreen extends ConsumerStatefulWidget {
   final ExerciseEntry? entry; // For editing existing entries
@@ -38,17 +67,21 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
 
   // Run controllers
   final TextEditingController _distanceController = TextEditingController();
-  final TextEditingController _durationMinutesController = TextEditingController();
-  final TextEditingController _durationSecondsController = TextEditingController();
-  final TextEditingController _paceMinutesController = TextEditingController();
-  final TextEditingController _paceSecondsController = TextEditingController();
 
-  // Interval controllers
+  /// A run's time, a pace, an interval and its rest, each typed as "29:40".
+  final TextEditingController _durationController = TextEditingController();
+  final TextEditingController _paceController = TextEditingController();
   final TextEditingController _intervalCountController = TextEditingController();
-  final TextEditingController _intervalTimeMinutesController = TextEditingController();
-  final TextEditingController _intervalTimeSecondsController = TextEditingController();
-  final TextEditingController _restTimeMinutesController = TextEditingController();
-  final TextEditingController _restTimeSecondsController = TextEditingController();
+  final TextEditingController _intervalTimeController = TextEditingController();
+  final TextEditingController _restTimeController = TextEditingController();
+
+  /// A sport's minutes.
+  final TextEditingController _sportMinutesController = TextEditingController();
+
+  /// The day, changeable; and a time only if one is given.
+  late DateTime _date = dayOf(widget.entry?.date ?? widget.date ?? DateTime.now());
+  TimeOfDay? _pickedTime;
+  late bool _hasTime = widget.entry?.timeKnown ?? false;
 
   // Weight lifting controllers
   final TextEditingController _exerciseNameController = TextEditingController();
@@ -102,10 +135,8 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
     }
   }
 
-  bool get _amountsEmpty => [
-        _distanceController, _durationMinutesController, _durationSecondsController, _intervalCountController,
-        _repsController, _weightController, _setsController,
-      ].every((c) => c.text.trim().isEmpty);
+  bool get _amountsEmpty =>
+      [_distanceController, _durationController, _sportMinutesController, _intervalCountController, _repsController, _weightController, _setsController].every((c) => c.text.trim().isEmpty);
 
   /// Sets the type and amounts from [e] (not its name or notes).
   void _fill(ExerciseEntry e) {
@@ -113,17 +144,13 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
     _selectedRunType = e.runType ?? RunType.flat;
     _selectedEquipmentType = e.equipmentType ?? EquipmentType.dumbbell;
     String text(num? v) => v?.toString() ?? '';
-    String minutes(Duration? d) => d == null ? '' : d.inMinutes.toString();
-    String seconds(Duration? d) => d == null ? '' : (d.inSeconds % 60).toString();
+    String clock(Duration? d) => d == null || d == Duration.zero ? '' : clockText(d);
     _distanceController.text = text(e.distance);
-    _durationMinutesController.text = minutes(e.duration);
-    _durationSecondsController.text = seconds(e.duration);
-    _paceMinutesController.text = minutes(e.pace);
-    _paceSecondsController.text = seconds(e.pace);
-    _intervalTimeMinutesController.text = minutes(e.intervalTime);
-    _intervalTimeSecondsController.text = seconds(e.intervalTime);
-    _restTimeMinutesController.text = minutes(e.restTime);
-    _restTimeSecondsController.text = seconds(e.restTime);
+    _durationController.text = e.type == ExerciseType.sport ? '' : clock(e.duration);
+    _sportMinutesController.text = e.type == ExerciseType.sport && e.duration != null ? '${e.duration!.inMinutes}' : '';
+    _paceController.text = clock(e.pace);
+    _intervalTimeController.text = clock(e.intervalTime);
+    _restTimeController.text = clock(e.restTime);
     _intervalCountController.text = text(e.intervalCount);
     _repsController.text = text(e.reps);
     _weightController.text = text(e.weight);
@@ -149,8 +176,7 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
     if (last == null || !mounted || pick != _pick || !_amountsEmpty) return;
     setState(() {
       _fill(last);
-      _paceMinutesController.clear();
-      _paceSecondsController.clear();
+      _paceController.clear();
       if (_rpe == null && last.rpe != null) {
         _rpe = last.rpe;
         _rpeFromLast = true;
@@ -161,15 +187,12 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
   @override
   void dispose() {
     _distanceController.dispose();
-    _durationMinutesController.dispose();
-    _durationSecondsController.dispose();
-    _paceMinutesController.dispose();
-    _paceSecondsController.dispose();
+    _durationController.dispose();
+    _paceController.dispose();
     _intervalCountController.dispose();
-    _intervalTimeMinutesController.dispose();
-    _intervalTimeSecondsController.dispose();
-    _restTimeMinutesController.dispose();
-    _restTimeSecondsController.dispose();
+    _intervalTimeController.dispose();
+    _restTimeController.dispose();
+    _sportMinutesController.dispose();
     _exerciseNameController.dispose();
     _repsController.dispose();
     _weightController.dispose();
@@ -181,262 +204,64 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.theme.colors;
+    final (typeLabel, hint) = switch (_selectedType) {
+      ExerciseType.run => ('Run', 'Run (optional)'),
+      ExerciseType.weightLifting => ('Weights', 'Bench Press'),
+      ExerciseType.sport => ('Sport', 'Badminton'),
+    };
     return Scaffold(
+      backgroundColor: c.background,
       appBar: AppBar(
-        title: Text(widget.entry == null ? 'Add Exercise' : 'Edit Exercise'),
+        backgroundColor: c.background,
+        title: Text(widget.entry == null ? 'Add Exercise' : 'Edit Exercise', style: uiText(18, FontWeight.w700, c.foreground)),
         actions: [
-          if (widget.entry != null)
-            IconButton(
-              icon: const Icon(Icons.delete),
-              onPressed: _confirmDelete,
-            ),
-          TextButton(
-            onPressed: _saveExercise,
-            child: const Text('Save'),
-          ),
+          if (widget.entry != null) IconButton(icon: const Icon(Icons.delete_outline), tooltip: 'Delete', onPressed: _confirmDelete),
+          TextButton(onPressed: _saveExercise, child: const Text('Save')),
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(AppTheme.spacePulse3),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(AppTheme.spacePulse3),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Focus(
-                    onFocusChange: (_) => setState(() {}),
-                    child: TextField(
-                      controller: _exerciseNameController,
-                      focusNode: _nameFocus,
-                      decoration: InputDecoration(
-                        labelText: 'Exercise Name',
-                        hintText: switch (_selectedType) {
-                          ExerciseType.run => 'Run (optional)',
-                          ExerciseType.weightLifting => 'Bench Press',
-                          ExerciseType.sport => 'Badminton',
-                        },
-                      ),
-                      textCapitalization: TextCapitalization.sentences,
-                    ),
-                  ),
-                  NameSuggestions<ExerciseItem>(
-                    text: _exerciseNameController.text,
-                    focused: _nameFocus.hasFocus,
-                    matcher: _matcher,
-                    usual: _usual,
-                    onChoose: _choose,
-                  ),
-                ],
-              ),
-            ),
-          ),
+          _when(context),
+          const SizedBox(height: 12),
 
-          const SizedBox(height: AppTheme.spacePulse3),
-
-          // Exercise Type Selector
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(AppTheme.spacePulse3),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Exercise Type',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: AppTheme.spacePulse2),
-                  // Chips, which wrap on a narrow phone with large text.
-                  Wrap(
-                    spacing: AppTheme.spacePulse2,
-                    runSpacing: AppTheme.spacePulse2,
-                    children: [
-                      for (final (type, label) in const [
-                        (ExerciseType.run, 'Run'),
-                        (ExerciseType.weightLifting, 'Weights'),
-                        (ExerciseType.sport, 'Sport'),
-                      ])
-                        ChoiceChip(
-                          label: Text(label),
-                          selected: _selectedType == type,
-                          onSelected: (_) => setState(() {
-                            _selectedType = type;
-                            // A known exercise of another kind ("Bench Press"
-                            // when switching to Run) no longer names this one.
-                            final known = _matcher.exact(_exerciseNameController.text)?.item;
-                            if (known != null && ExerciseTypeNames.forCategory(known.category) != _selectedType) {
-                              _exerciseNameController.clear();
-                            }
-                          }),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          const SizedBox(height: AppTheme.spacePulse3),
-
-          // Type-specific forms
-          if (_selectedType == ExerciseType.run) ..._buildRunForm(),
-          if (_selectedType == ExerciseType.weightLifting) ..._buildWeightLiftingForm(),
-          if (_selectedType == ExerciseType.sport) _buildSportForm(),
-
-          const SizedBox(height: AppTheme.spacePulse3),
-          _buildFelt(),
-          const SizedBox(height: AppTheme.spacePulse3),
-
-          // Rarely needed: pace and notes.
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: ExpansionTile(
-              title: const Text('More'),
-              subtitle: const Text('Pace and notes'),
-              childrenPadding: const EdgeInsets.fromLTRB(AppTheme.spacePulse3, 0, AppTheme.spacePulse3, AppTheme.spacePulse3),
-              initiallyExpanded: _notesController.text.isNotEmpty || _paceMinutesController.text.isNotEmpty,
-              children: [
-                if (_selectedType == ExerciseType.run && _selectedRunType == RunType.flat) ...[
-                  _buildPace(),
-                  const SizedBox(height: AppTheme.spacePulse3),
-                ],
-                TextField(
-                  controller: _notesController,
-                  decoration: const InputDecoration(
-                    labelText: 'Notes (Optional)',
-                    hintText: 'Add any notes...',
-                  ),
-                  maxLines: 3,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  List<Widget> _buildRunForm() {
-    return [
-      // Run Type Selector
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(AppTheme.spacePulse3),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          // The kind first: it decides everything below.
+          Row(
             children: [
-              Text(
-                'Run Type',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: AppTheme.spacePulse2),
-              SegmentedButton<RunType>(
-                segments: const [
-                  ButtonSegment(
-                    value: RunType.flat,
-                    label: Text('Flat Run'),
-                  ),
-                  ButtonSegment(
-                    value: RunType.interval,
-                    label: Text('Intervals'),
-                  ),
-                ],
-                selected: {_selectedRunType},
-                onSelectionChanged: (Set<RunType> newSelection) {
-                  setState(() {
-                    _selectedRunType = newSelection.first;
-                  });
-                },
-              ),
+              for (final (i, (type, label, icon)) in const [
+                (ExerciseType.run, 'Run', Icons.directions_run),
+                (ExerciseType.weightLifting, 'Weights', Icons.fitness_center),
+                (ExerciseType.sport, 'Sport', Icons.sports_tennis),
+              ].indexed) ...[if (i > 0) const SizedBox(width: 8), Expanded(child: _typeTile(context, type, label, icon))],
             ],
           ),
-        ),
-      ),
+          const SizedBox(height: 12),
 
-      const SizedBox(height: AppTheme.spacePulse3),
-
-      if (_selectedRunType == RunType.flat) ..._buildFlatRunForm(),
-      if (_selectedRunType == RunType.interval) ..._buildIntervalRunForm(),
-    ];
-  }
-
-  List<Widget> _buildFlatRunForm() {
-    return [
-      // Distance
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(AppTheme.spacePulse3),
-          child: TextField(
-            controller: _distanceController,
-            decoration: const InputDecoration(
-              labelText: 'Distance (km)',
-              hintText: '5.0',
+          _panel(context, [
+            _heading(context, typeLabel),
+            Focus(
+              onFocusChange: (_) => setState(() {}),
+              child: TextField(
+                controller: _exerciseNameController,
+                focusNode: _nameFocus,
+                style: uiText(17, FontWeight.w600, c.foreground),
+                decoration: InputDecoration(labelText: 'Exercise Name', hintText: hint),
+                textCapitalization: TextCapitalization.sentences,
+              ),
             ),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          ),
-        ),
-      ),
+            NameSuggestions<ExerciseItem>(text: _exerciseNameController.text, focused: _nameFocus.hasFocus, matcher: _matcher, usual: _usual, onChoose: _choose),
+            const SizedBox(height: 12),
+            ...switch (_selectedType) {
+              ExerciseType.run => _runFields(context),
+              ExerciseType.weightLifting => _weightFields(context),
+              ExerciseType.sport => _sportFields(context),
+            },
+          ]),
+          const SizedBox(height: 12),
 
-      const SizedBox(height: AppTheme.spacePulse3),
-
-      // Duration
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(AppTheme.spacePulse3),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Duration',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: AppTheme.spacePulse2),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _durationMinutesController,
-                      decoration: const InputDecoration(
-                        labelText: 'Minutes',
-                        hintText: '30',
-                      ),
-                      keyboardType: TextInputType.number,
-                    ),
-                  ),
-                  const SizedBox(width: AppTheme.spacePulse2),
-                  Expanded(
-                    child: TextField(
-                      controller: _durationSecondsController,
-                      decoration: const InputDecoration(
-                        labelText: 'Seconds',
-                        hintText: '45',
-                      ),
-                      keyboardType: TextInputType.number,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-
-    ];
-  }
-
-  /// How hard it felt, on Borg's 1–10 scale; optional. A known exercise
-  /// starts where it was last time, so a repeat needs only Save.
-  Widget _buildFelt() {
-    final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppTheme.spacePulse3),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('How hard did it feel?', style: theme.textTheme.titleMedium),
-            const SizedBox(height: AppTheme.spacePulse1),
+          _panel(context, [
+            _heading(context, 'How hard did it feel?'),
             EffortSlider(
               value: _rpe,
               onChanged: (v) => setState(() {
@@ -445,299 +270,345 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
               }),
               note: _rpeFromLast ? 'Same as last time. Drag if today was different.' : 'Optional. Easier or harder than moderate changes the day’s effort.',
             ),
-          ],
-        ),
-      ),
-    );
-  }
+          ]),
+          const SizedBox(height: 12),
 
-
-  /// How long the game lasted, in minutes, with the usual lengths a tap away.
-  Widget _buildSportForm() {
-    final minutes = int.tryParse(_durationMinutesController.text.trim());
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppTheme.spacePulse3),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: _durationMinutesController,
-              decoration: const InputDecoration(labelText: 'How long', hintText: '60', suffixText: 'min'),
-              keyboardType: TextInputType.number,
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: AppTheme.spacePulse2),
-            Wrap(
-              spacing: AppTheme.spacePulse2,
-              runSpacing: AppTheme.spacePulse2,
-              children: [
-                for (final m in const [30, 60, 90, 120])
-                  ChoiceChip(
-                    label: Text(m < 60 || m % 60 != 0 ? '$m min' : '${m ~/ 60} h'),
-                    selected: minutes == m,
-                    onSelected: (_) => setState(() => _durationMinutesController.text = '$m'),
+          // Rarely needed, folded away.
+          UiPanel(
+            padding: EdgeInsets.zero,
+            child: Material(
+              type: MaterialType.transparency,
+              child: ExpansionTile(
+                shape: const Border(),
+                collapsedShape: const Border(),
+                title: Text('Notes', style: uiText(15, FontWeight.w700, c.foreground)),
+                subtitle: Text(
+                  _notesController.text.trim().isEmpty ? 'Add a note' : _notesController.text.trim().split('\n').first,
+                  style: uiText(13, FontWeight.w400, c.mutedForeground),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                initiallyExpanded: _notesController.text.isNotEmpty,
+                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                children: [
+                  TextField(
+                    controller: _notesController,
+                    decoration: const InputDecoration(labelText: 'Notes (Optional)', hintText: 'Add any notes...'),
+                    maxLines: 3,
+                    textCapitalization: TextCapitalization.sentences,
+                    onChanged: (_) => setState(() {}),
                   ),
-              ],
+                ],
+              ),
             ),
-          ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _panel(BuildContext context, List<Widget> children) => UiPanel(
+    // Its own Material, for the list tiles' ink.
+    child: Material(
+      type: MaterialType.transparency,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+    ),
+  );
+
+  Widget _heading(BuildContext context, String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Text(text, style: uiText(15, FontWeight.w700, context.theme.colors.foreground)),
+  );
+
+  /// One of the three kinds, as a big button with its icon.
+  Widget _typeTile(BuildContext context, ExerciseType type, String label, IconData icon) {
+    final c = context.theme.colors;
+    final selected = _selectedType == type;
+    final ink = DayTone.move.ink(context);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        key: ValueKey('type-${type.name}'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => setState(() {
+          // A run's distance isn't a ride's or a swim's.
+          if ((_selectedType == ExerciseType.sport) != (type == ExerciseType.sport)) _distanceController.clear();
+          _selectedType = type;
+          // A known exercise of another kind ("Bench Press" when switching
+          // to Run) no longer names this one.
+          final known = _matcher.exact(_exerciseNameController.text)?.item;
+          if (known != null && ExerciseTypeNames.forCategory(known.category) != _selectedType) {
+            _exerciseNameController.clear();
+          }
+        }),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            color: selected ? DayTone.move.tint(context) : c.card,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: selected ? ink : c.border, width: selected ? 1.5 : 1),
+          ),
+          child: Column(
+            children: [
+              Icon(icon, color: selected ? ink : c.mutedForeground),
+              const SizedBox(height: 4),
+              Text(label, style: uiText(14, selected ? FontWeight.w700 : FontWeight.w500, selected ? ink : c.foreground)),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildPace() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Pace per km (Optional)',
-          style: Theme.of(context).textTheme.titleMedium,
+  /// The day, and the time if one is given: most aren't timed.
+  Widget _when(BuildContext context) {
+    final c = context.theme.colors;
+    Widget pill(IconData icon, String label, VoidCallback onTap) => InkWell(
+      borderRadius: BorderRadius.circular(99),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: c.card,
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(color: c.border),
         ),
-        const SizedBox(height: AppTheme.spacePulse2),
-        Row(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(
-              child: TextField(
-                controller: _paceMinutesController,
-                decoration: const InputDecoration(
-                  labelText: 'Minutes',
-                  hintText: '5',
-                ),
-                keyboardType: TextInputType.number,
-              ),
-            ),
-            const SizedBox(width: AppTheme.spacePulse2),
-            Expanded(
-              child: TextField(
-                controller: _paceSecondsController,
-                decoration: const InputDecoration(
-                  labelText: 'Seconds',
-                  hintText: '30',
-                ),
-                keyboardType: TextInputType.number,
-              ),
-            ),
+            Icon(icon, size: 16, color: DayTone.move.ink(context)),
+            const SizedBox(width: 6),
+            Text(label, style: uiText(14, FontWeight.w600, c.foreground)),
           ],
         ),
+      ),
+    );
+    final time = _shownTime;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        pill(Icons.calendar_today_outlined, DateFormat('EEE d MMM').format(_date), _pickDay),
+        pill(time == null ? Icons.add : Icons.schedule, time == null ? 'Add time' : DateFormat.Hm().format(time), _pickTime),
+        if (time != null)
+          IconButton(
+            tooltip: 'No time',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: () => setState(() {
+              _hasTime = false;
+              _pickedTime = null;
+            }),
+          ),
       ],
     );
   }
 
-  List<Widget> _buildIntervalRunForm() {
-    return [
-      // Distance per interval
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(AppTheme.spacePulse3),
+  DateTime? get _shownTime {
+    if (!_hasTime) return null;
+    if (_pickedTime case final t?) return atTimeOfDay(_date, t.hour, t.minute);
+    return widget.entry?.timestamp;
+  }
+
+  Future<void> _pickDay() async {
+    final picked = await showDatePicker(context: context, initialDate: _date, firstDate: DateTime(2000), lastDate: dayOf(DateTime.now()));
+    if (picked != null && mounted) setState(() => _date = dayOf(picked));
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimeWheel(context, title: 'When', initial: TimeOfDay.fromDateTime(_shownTime ?? DateTime.now()));
+    if (picked != null && mounted) {
+      setState(() {
+        _pickedTime = picked;
+        _hasTime = true;
+      });
+    }
+  }
+
+  /// A whole number with − and + either side.
+  Widget _stepper(TextEditingController controller, String label, {String hint = ''}) {
+    final value = int.tryParse(controller.text.trim()) ?? 0;
+    void step(int by) => setState(() => controller.text = '${(value + by).clamp(1, 999)}');
+    return Row(
+      children: [
+        IconButton(tooltip: 'Fewer $label', visualDensity: VisualDensity.compact, onPressed: value > 1 ? () => step(-1) : null, icon: const Icon(Icons.remove)),
+        Expanded(
           child: TextField(
-            controller: _distanceController,
-            decoration: const InputDecoration(
-              labelText: 'Distance per interval (km)',
-              hintText: '0.4',
-            ),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          ),
-        ),
-      ),
-
-      const SizedBox(height: AppTheme.spacePulse3),
-
-      // Time per interval
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(AppTheme.spacePulse3),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Time per interval',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: AppTheme.spacePulse2),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _intervalTimeMinutesController,
-                      decoration: const InputDecoration(
-                        labelText: 'Minutes',
-                        hintText: '2',
-                      ),
-                      keyboardType: TextInputType.number,
-                    ),
-                  ),
-                  const SizedBox(width: AppTheme.spacePulse2),
-                  Expanded(
-                    child: TextField(
-                      controller: _intervalTimeSecondsController,
-                      decoration: const InputDecoration(
-                        labelText: 'Seconds',
-                        hintText: '0',
-                      ),
-                      keyboardType: TextInputType.number,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-
-      const SizedBox(height: AppTheme.spacePulse3),
-
-      // Rest time
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(AppTheme.spacePulse3),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Rest time',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: AppTheme.spacePulse2),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _restTimeMinutesController,
-                      decoration: const InputDecoration(
-                        labelText: 'Minutes',
-                        hintText: '1',
-                      ),
-                      keyboardType: TextInputType.number,
-                    ),
-                  ),
-                  const SizedBox(width: AppTheme.spacePulse2),
-                  Expanded(
-                    child: TextField(
-                      controller: _restTimeSecondsController,
-                      decoration: const InputDecoration(
-                        labelText: 'Seconds',
-                        hintText: '30',
-                      ),
-                      keyboardType: TextInputType.number,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-
-      const SizedBox(height: AppTheme.spacePulse3),
-
-      // Number of intervals
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(AppTheme.spacePulse3),
-          child: TextField(
-            controller: _intervalCountController,
-            decoration: const InputDecoration(
-              labelText: 'Number of intervals',
-              hintText: '8',
-            ),
+            controller: controller,
+            textAlign: TextAlign.center,
+            decoration: InputDecoration(labelText: label, hintText: hint, contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14)),
             keyboardType: TextInputType.number,
+            onChanged: (_) => setState(() {}),
           ),
         ),
+        IconButton(tooltip: 'More $label', visualDensity: VisualDensity.compact, onPressed: () => step(1), icon: const Icon(Icons.add)),
+      ],
+    );
+  }
+
+  Widget _clockField(TextEditingController controller, String label, {String hint = '30:00', String? helper}) => TextField(
+    controller: controller,
+    decoration: InputDecoration(labelText: label, hintText: hint, helperText: helper, helperMaxLines: 2),
+    keyboardType: TextInputType.datetime,
+    onChanged: (_) => setState(() {}),
+  );
+
+  List<Widget> _runFields(BuildContext context) {
+    const gap = SizedBox(width: 12);
+    if (_selectedRunType == RunType.interval) {
+      return [
+        _runTypePicker(),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _distanceController,
+                decoration: const InputDecoration(labelText: 'Distance per interval (km)', hintText: '0.4'),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              ),
+            ),
+            gap,
+            Expanded(
+              child: TextField(
+                controller: _intervalCountController,
+                decoration: const InputDecoration(labelText: 'Number of intervals', hintText: '8'),
+                keyboardType: TextInputType.number,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(child: _clockField(_intervalTimeController, 'Time per interval', hint: '2:00')),
+            gap,
+            Expanded(child: _clockField(_restTimeController, 'Rest time', hint: '1:30')),
+          ],
+        ),
+      ];
+    }
+    final worked = _workedPace;
+    return [
+      _runTypePicker(),
+      const SizedBox(height: 12),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _distanceController,
+              decoration: const InputDecoration(labelText: 'Distance (km)', hintText: '5.0'),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+          gap,
+          Expanded(
+            child: _clockField(_durationController, 'Time', hint: '29:40', helper: 'min:sec, or h:mm:ss'),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      _clockField(
+        _paceController,
+        'Pace per km (optional)',
+        hint: worked == null ? '5:30' : clockText(worked),
+        helper: worked == null || _paceController.text.trim().isNotEmpty ? null : 'Worked out: ${clockText(worked)} /km. Type to change it.',
       ),
     ];
   }
 
-  List<Widget> _buildWeightLiftingForm() {
+  /// Distance over time, when both are given.
+  Duration? get _workedPace {
+    final km = double.tryParse(_distanceController.text.trim());
+    final time = parseClock(_durationController.text);
+    if (km == null || km <= 0 || time == null || time == Duration.zero) return null;
+    return Duration(seconds: (time.inSeconds / km).round());
+  }
+
+  Widget _runTypePicker() => SegmentedButton<RunType>(
+    showSelectedIcon: false,
+    segments: const [
+      ButtonSegment(value: RunType.flat, label: Text('Flat Run')),
+      ButtonSegment(value: RunType.interval, label: Text('Intervals')),
+    ],
+    selected: {_selectedRunType},
+    onSelectionChanged: (s) => setState(() => _selectedRunType = s.first),
+  );
+
+  List<Widget> _weightFields(BuildContext context) {
+    final c = context.theme.colors;
+    final ink = DayTone.move.ink(context);
     return [
-      // Equipment Type Selector
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(AppTheme.spacePulse3),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Equipment',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: AppTheme.spacePulse2),
-              Wrap(
-                spacing: AppTheme.spacePulse2,
-                runSpacing: AppTheme.spacePulse2,
-                children: EquipmentType.values.map((type) {
-                  return ChoiceChip(
-                    label: Text(type.displayName),
-                    selected: _selectedEquipmentType == type,
-                    onSelected: (selected) {
-                      if (selected) {
-                        setState(() {
-                          _selectedEquipmentType = type;
-                        });
-                      }
-                    },
-                    selectedColor: Theme.of(context).colorScheme.primary,
-                    labelStyle: TextStyle(
-                      color: _selectedEquipmentType == type
-                          ? Theme.of(context).colorScheme.onPrimary
-                          : Theme.of(context).colorScheme.onSurface,
-                    ),
-                  );
-                }).toList(),
-              ),
-            ],
-          ),
-        ),
+      Text('Equipment', style: uiText(13, FontWeight.w600, c.mutedForeground)),
+      const SizedBox(height: 6),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final type in EquipmentType.values)
+            ChoiceChip(
+              label: Text(type.displayName),
+              selected: _selectedEquipmentType == type,
+              showCheckmark: false,
+              selectedColor: DayTone.move.tint(context),
+              labelStyle: uiText(14, _selectedEquipmentType == type ? FontWeight.w700 : FontWeight.w500, _selectedEquipmentType == type ? ink : c.foreground),
+              onSelected: (_) => setState(() => _selectedEquipmentType = type),
+            ),
+        ],
       ),
+      const SizedBox(height: 14),
+      Row(
+        children: [
+          Expanded(child: _stepper(_setsController, 'Sets', hint: '3')),
+          const SizedBox(width: 8),
+          Expanded(child: _stepper(_repsController, 'Reps', hint: '10')),
+        ],
+      ),
+      const SizedBox(height: 12),
+      TextField(
+        controller: _weightController,
+        decoration: InputDecoration(labelText: _selectedEquipmentType.weightLabel, hintText: _selectedEquipmentType == EquipmentType.bodyweight ? 'Optional' : '20', suffixText: 'kg'),
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      ),
+    ];
+  }
 
-      const SizedBox(height: AppTheme.spacePulse3),
-
-      // Reps, Weight, Sets in a row
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(AppTheme.spacePulse3),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _repsController,
-                      decoration: const InputDecoration(
-                        labelText: 'Reps',
-                        hintText: '10',
-                      ),
-                      keyboardType: TextInputType.number,
-                    ),
-                  ),
-                  const SizedBox(width: AppTheme.spacePulse2),
-                  Expanded(
-                    child: TextField(
-                      controller: _weightController,
-                      decoration: InputDecoration(
-                        labelText: _selectedEquipmentType.weightLabel,
-                        hintText: '60',
-                      ),
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    ),
-                  ),
-                  const SizedBox(width: AppTheme.spacePulse2),
-                  Expanded(
-                    child: TextField(
-                      controller: _setsController,
-                      decoration: const InputDecoration(
-                        labelText: 'Sets',
-                        hintText: '3',
-                      ),
-                      keyboardType: TextInputType.number,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
+  /// How long the game lasted, in minutes, with the usual lengths a tap
+  /// away; and a distance for a ride or a swim.
+  List<Widget> _sportFields(BuildContext context) {
+    final minutes = int.tryParse(_sportMinutesController.text.trim());
+    return [
+      TextField(
+        controller: _sportMinutesController,
+        decoration: const InputDecoration(labelText: 'How long', hintText: '60', suffixText: 'min'),
+        keyboardType: TextInputType.number,
+        onChanged: (_) => setState(() {}),
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final m in const [30, 60, 90, 120])
+            ChoiceChip(
+              label: Text(m < 60 || m % 60 != 0 ? '$m min' : '${m ~/ 60} h'),
+              selected: minutes == m,
+              showCheckmark: false,
+              selectedColor: DayTone.move.tint(context),
+              onSelected: (_) => setState(() => _sportMinutesController.text = '$m'),
+            ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      TextField(
+        controller: _distanceController,
+        decoration: const InputDecoration(labelText: 'Distance (optional)', hintText: 'A ride or a swim', suffixText: 'km'),
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
       ),
     ];
   }
@@ -745,10 +616,16 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
   Future<void> _saveExercise() async {
     await _loaded;
     try {
-      // Editing keeps the entry on its original day and time.
+      // Its day as set here; its time as picked, else its own (on the new
+      // day if moved), else now, kept only for ordering when untimed.
       final now = DateTime.now();
-      final date = dayOf(widget.entry?.date ?? widget.date ?? now);
-      final timestamp = widget.entry?.timestamp ?? atTimeOfDay(date, now.hour, now.minute);
+      final date = _date;
+      final kept = widget.entry?.timestamp;
+      final timestamp = switch (_pickedTime) {
+        final t? => atTimeOfDay(date, t.hour, t.minute),
+        null when kept != null => atTimeOfDay(date, kept.hour, kept.minute),
+        null => atTimeOfDay(date, now.hour, now.minute),
+      };
 
       ExerciseEntry entry;
 
@@ -756,10 +633,12 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
         if (_selectedRunType == RunType.flat) {
           // Flat run
           final distance = double.tryParse(_distanceController.text);
-          final durationMinutes = int.tryParse(_durationMinutesController.text) ?? 0;
-          final durationSeconds = int.tryParse(_durationSecondsController.text) ?? 0;
-          final paceMinutes = int.tryParse(_paceMinutesController.text) ?? 0;
-          final paceSeconds = int.tryParse(_paceSecondsController.text) ?? 0;
+          final duration = parseClock(_durationController.text);
+          final pace = parseClock(_paceController.text);
+          if (_durationController.text.trim().isNotEmpty && duration == null) {
+            _showError('Type the time as min:sec, like 29:40');
+            return;
+          }
 
           if (distance == null || distance <= 0) {
             _showError('Please enter a valid distance');
@@ -773,20 +652,14 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
             type: ExerciseType.run,
             runType: RunType.flat,
             distance: distance,
-            duration: Duration(minutes: durationMinutes, seconds: durationSeconds),
-            pace: paceMinutes > 0 || paceSeconds > 0
-                ? Duration(minutes: paceMinutes, seconds: paceSeconds)
-                : null,
+            duration: duration ?? Duration.zero,
+            pace: pace == null || pace == Duration.zero ? null : pace,
             exerciseName: _typedName,
             notes: _notesController.text.isEmpty ? null : _notesController.text,
           );
         } else {
           // Interval run
           final distance = double.tryParse(_distanceController.text);
-          final intervalTimeMinutes = int.tryParse(_intervalTimeMinutesController.text) ?? 0;
-          final intervalTimeSeconds = int.tryParse(_intervalTimeSecondsController.text) ?? 0;
-          final restTimeMinutes = int.tryParse(_restTimeMinutesController.text) ?? 0;
-          final restTimeSeconds = int.tryParse(_restTimeSecondsController.text) ?? 0;
           final intervalCount = int.tryParse(_intervalCountController.text);
 
           if (distance == null || distance <= 0) {
@@ -805,8 +678,8 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
             type: ExerciseType.run,
             runType: RunType.interval,
             distance: distance,
-            intervalTime: Duration(minutes: intervalTimeMinutes, seconds: intervalTimeSeconds),
-            restTime: Duration(minutes: restTimeMinutes, seconds: restTimeSeconds),
+            intervalTime: parseClock(_intervalTimeController.text) ?? Duration.zero,
+            restTime: parseClock(_restTimeController.text) ?? Duration.zero,
             intervalCount: intervalCount,
             exerciseName: _typedName,
             notes: _notesController.text.isEmpty ? null : _notesController.text,
@@ -814,7 +687,13 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
         }
       } else if (_selectedType == ExerciseType.sport) {
         final name = _typedName;
-        final minutes = int.tryParse(_durationMinutesController.text.trim());
+        final minutes = int.tryParse(_sportMinutesController.text.trim());
+        final distanceText = _distanceController.text.trim();
+        final distance = distanceText.isEmpty ? null : double.tryParse(distanceText);
+        if (distanceText.isNotEmpty && (distance == null || distance <= 0)) {
+          _showError('Please enter a valid distance');
+          return;
+        }
         if (name == null) {
           _showError('Please enter the sport');
           return;
@@ -830,6 +709,7 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
           type: ExerciseType.sport,
           exerciseName: name,
           duration: Duration(minutes: minutes),
+          distance: distance,
           notes: _notesController.text.isEmpty ? null : _notesController.text,
         );
       } else {
@@ -885,20 +765,15 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
       // Names are kept in one style, however they were typed.
       if (entry.exerciseName case final typed?) entry = entry.copyWith(exerciseName: tidyName(typed));
       final old = widget.entry;
-      final unchanged = old != null &&
-          old.type == entry.type &&
-          (old.exerciseName ?? '').toLowerCase() == (entry.exerciseName ?? '').toLowerCase();
+      final unchanged = old != null && old.type == entry.type && (old.exerciseName ?? '').toLowerCase() == (entry.exerciseName ?? '').toLowerCase();
       final itemName = entry.exerciseName ?? (entry.type == ExerciseType.run ? 'Run' : null);
       final itemId = unchanged && old.exerciseItemId != null
           ? old.exerciseItemId
           : itemName == null
-              ? null
-              : await CatalogRepository(db).saveExercise(ExerciseItem(
-                  name: itemName,
-                  category: entry.type.category,
-                ));
+          ? null
+          : await CatalogRepository(db).saveExercise(ExerciseItem(name: itemName, category: entry.type.category));
       entry = entry.copyWith(exerciseItemId: itemId, rawText: widget.entry?.rawText);
-      entry = ExerciseEntry.fromMap({...entry.toMap(), 'rpe': _rpe}); // copyWith can't clear it
+      entry = ExerciseEntry.fromMap({...entry.toMap(), 'rpe': _rpe, 'time_known': _hasTime ? 1 : 0}); // copyWith can't clear it
 
       if (widget.entry == null) {
         await db.createExerciseEntry(entry);
@@ -915,11 +790,7 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
       if (mounted) {
         final messenger = ScaffoldMessenger.of(context);
         Navigator.pop(context);
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(widget.entry == null ? 'Exercise added!' : 'Exercise updated!'),
-          ),
-        );
+        messenger.showSnackBar(SnackBar(content: Text(widget.entry == null ? 'Exercise added!' : 'Exercise updated!')));
       }
     } catch (e) {
       _showError('Error saving exercise: $e');
@@ -936,23 +807,14 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
 
   void _showError(String message) {
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: Theme.of(context).colorScheme.onSurface,
-        ),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), backgroundColor: Theme.of(context).colorScheme.onSurface));
     }
   }
 
   Future<void> _confirmDelete() async {
     // Read before awaiting: ref can't be used once the screen is gone.
     final container = ProviderScope.containerOf(context, listen: false);
-    final confirmed = await showDeleteConfirmationDialog(
-      context: context,
-      title: 'Delete Exercise',
-      message: 'Are you sure you want to delete this exercise entry?',
-    );
+    final confirmed = await showDeleteConfirmationDialog(context: context, title: 'Delete Exercise', message: 'Are you sure you want to delete this exercise entry?');
     if (!confirmed || widget.entry?.id == null) return;
 
     await container.read(databaseProvider).deleteExerciseEntry(widget.entry!.id!);
@@ -961,8 +823,6 @@ class _AddExerciseScreenState extends ConsumerState<AddExerciseScreen> {
 
     final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);
-    messenger.showSnackBar(
-      const SnackBar(content: Text('Exercise deleted'), duration: Duration(seconds: 2)),
-    );
+    messenger.showSnackBar(const SnackBar(content: Text('Exercise deleted'), duration: Duration(seconds: 2)));
   }
 }
