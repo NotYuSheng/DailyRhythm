@@ -49,7 +49,7 @@ class EffortSlider extends StatelessWidget {
           children: [
             Expanded(
               child: rpe == null
-                  ? Text('Not said · drag to rate', style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant))
+                  ? Text('Not said · tap the bar to rate', style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant))
                   : Text.rich(
                       TextSpan(children: [
                         TextSpan(text: '$rpe ', style: theme.textTheme.titleLarge?.copyWith(color: colour, fontWeight: FontWeight.w800)),
@@ -67,8 +67,10 @@ class EffortSlider extends StatelessWidget {
         ),
         SliderTheme(
           data: SliderTheme.of(context).copyWith(
-            activeTrackColor: colour,
+            // Unrated: a bare track, no knob sitting on a value.
+            activeTrackColor: rpe == null ? colour.withValues(alpha: 0.2) : colour,
             thumbColor: colour,
+            thumbShape: rpe == null ? const RoundSliderThumbShape(enabledThumbRadius: 0, elevation: 0, pressedElevation: 0) : null,
             inactiveTrackColor: colour.withValues(alpha: 0.2),
             overlayColor: colour.withValues(alpha: 0.12),
             trackHeight: 6,
