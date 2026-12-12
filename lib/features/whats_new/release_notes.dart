@@ -25,6 +25,7 @@ const releaseNotes = [
       'Log your weight on Today. A Time appearance: light by day, dark by night.',
       'Tidy up: look over any dates for snacks, sides, brands, quantities in names and slips, with an offer each month.',
       'A meal logged as just the restaurant ("Din Tai Fung") can say so: it counts as a typical meal there and isn’t scored for health. Tidy up finds them.',
+      'Tidy up, redone: each kind of fix in its own panel, every row showing what it is now and what it would become; Review one by one is the main way through, and Apply sits along the bottom.',
       'Insights, redone: sleep, mood, exercise and spending at a glance against the period before; tap one, or pick Overview, Sleep, Mood, Exercise or Money, to see one area at a time. Money shows cabs, what they cost and why you took them.',
       'Moments, learning, events and gifts, and cab rides: the new look, and each can move to another day. Events, gifts and cabs take a time only if you add one.',
       'Add exercise, redone: pick Run, Weights or Sport first; a run\'s time as 29:40 with its pace worked out; − and + for sets and reps; a distance for a ride or swim; change the day, and add a time only if you want.',
