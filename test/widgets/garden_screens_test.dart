@@ -237,8 +237,10 @@ void main() {
     expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Work')).selected, isTrue);
     expect(await db.getActivityEntriesByDate(today), isEmpty, reason: 'nothing is saved before Save');
     await tapVisible(tester, find.widgetWithText(ChoiceChip, 'Work'));
-    await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Social Event', skipOffstage: false));
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 10 && find.widgetWithText(ChoiceChip, 'Social Event').hitTestable().evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(ListView).last, const Offset(0, 200));
+      await tester.pumpAndSettle();
+    }
     await tapVisible(tester, find.widgetWithText(ChoiceChip, 'Social Event'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));

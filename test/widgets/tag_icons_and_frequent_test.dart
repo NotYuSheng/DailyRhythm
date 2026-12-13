@@ -58,7 +58,7 @@ void main() {
     expect((await db.getAllTags()).singleWhere((t) => t.name == 'Pottery').emoji, 'tag');
   });
 
-  testWidgets('tags picked on many recent days come first; usual ones for the weekday, not ticked, are asked about', (tester) async {
+  testWidgets('tags picked on many recent days come first and stand out; usual ones for the weekday, not ticked, are asked about', (tester) async {
     final tags = {for (final t in await db.getAllTags()) t.name: t.id!};
     final today = dayOf(DateTime.now());
     for (var i = 1; i <= 20; i++) {
@@ -73,6 +73,9 @@ void main() {
     await pump(tester, ActivitiesScreen(day: today));
     final order = [for (final c in tester.widgetList<ChoiceChip>(find.byType(ChoiceChip))) ((c.label as Text).data)];
     expect(order.indexOf('Video Games'), lessThan(order.indexOf('Watch Videos')), reason: 'used on 20 of the last 56 days: first in its group');
+    ChoiceChip chip(String name) => tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, name));
+    expect(chip('Video Games').backgroundColor, isNotNull, reason: 'frequent ones stand out');
+    expect(chip('Draw').backgroundColor, isNull);
 
     expect(find.textContaining('Draw isn’t ticked'), findsOneWidget);
     expect(find.textContaining('Video Games'), findsOneWidget, reason: 'every day, but not on most of this weekday');
