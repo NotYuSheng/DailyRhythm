@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -6,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'package:forui/forui.dart';
@@ -81,6 +83,155 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     _ => TidyFix.titles[part] ?? part,
   };
 
+  /// Short names for the Look for choices.
+  static const _short = {
+    TidyFix.rideType: 'Cab rides',
+    TidyFix.renameType: 'Other names',
+    _typos: 'Typos',
+    TidyFix.kindType: 'Snacks & drinks',
+    TidyFix.splitType: 'Two in one',
+    TidyFix.sideType: 'Sides',
+    TidyFix.quantityType: 'Quantities',
+    TidyFix.placeType: 'Just a place',
+    TidyFix.brandType: 'Brands',
+    _flags: 'Worth a look',
+  };
+
+  /// The parts the AI can help find.
+  static const _aiParts = {TidyFix.kindType, TidyFix.splitType, TidyFix.brandType};
+
+  /// Which parts a check looks for: all, unless narrowed.
+  Set<String> _lookFor = {..._parts};
+  static const _lookForKey = 'tidy_look_for';
+
+  /// When the shown check ran; kept with it, so it can be picked up later.
+  DateTime? _checkedAt;
+  bool _resumed = false;
+
+  /// The saved check is read before anything is saved over it.
+  bool _restored = false;
+  Timer? _saveTimer;
+
+  /// The suggestions and ticks before the last apply, to show again on
+  /// undo; and the last apply itself.
+  (TidyReport, Set<String>)? _beforeApply;
+  ({DateTime at, int count, bool changedSince})? _lastApply;
+
+  /// Only what [_lookFor] asks for.
+  TidyReport _only(TidyReport r) => TidyReport(
+    fixes: [
+      for (final f in r.fixes)
+        if (_lookFor.contains(partOf(f))) f,
+    ],
+    flags: _lookFor.contains(_flags) ? r.flags : const [],
+  );
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _saveSoon();
+  }
+
+  void _saveSoon() {
+    if (!_restored || _progress != null) return;
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 400), _saveNow);
+  }
+
+  /// Keeps the check, ticks, dates and open part for next time; forgets
+  /// it once there's nothing left.
+  Future<void> _saveNow() {
+    final r = _report;
+    return TidyService.saveSession(
+      r == null || r.isEmpty
+          ? null
+          : {
+              'at': (_checkedAt ?? DateTime.now()).toIso8601String(),
+              'range': _range.name,
+              'start': _start.toIso8601String(),
+              'end': _end.toIso8601String(),
+              'report': r.toJson(),
+              'picked': _picked.toList(),
+              'part': ?_part,
+            },
+    );
+  }
+
+  /// Picks up where the last visit left off, and what to look for.
+  Future<void> _restore() async {
+    final prefs = await SharedPreferences.getInstance();
+    final look = prefs.getStringList(_lookForKey);
+    final session = widget.start == null ? await TidyService.loadSession() : null;
+    final last = await _service.lastApply();
+    if (!mounted) return;
+    setState(() {
+      if (look != null) _lookFor = {...look.where(_parts.contains)};
+      _lastApply = last;
+      final report = session == null ? null : TidyReport.fromJson(session['report'] as Map<String, dynamic>? ?? const {});
+      if (session != null && report != null && !report.isEmpty) {
+        _range = _Range.values.asNameMap()[session['range']] ?? _Range.custom;
+        _start = DateTime.tryParse(session['start'] as String? ?? '') ?? _start;
+        _end = DateTime.tryParse(session['end'] as String? ?? '') ?? _end;
+        _report = report;
+        _picked
+          ..clear()
+          ..addAll([
+            for (final k in session['picked'] as List? ?? const [])
+              if (k is String) k,
+          ]);
+        _part = session['part'] as String?;
+        _checkedAt = DateTime.tryParse(session['at'] as String? ?? '');
+        _resumed = true;
+        _leaveIfDone();
+      }
+      _restored = true;
+    });
+  }
+
+  Future<void> _setLookFor(Set<String> parts) async {
+    setState(() {
+      _lookFor = parts;
+      _report = null;
+      _part = null;
+    });
+    await (await SharedPreferences.getInstance()).setStringList(_lookForKey, parts.toList());
+  }
+
+  Future<void> _undo() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _progress = 'Putting it back…');
+    final bool ok;
+    try {
+      ok = await _service.undo();
+    } finally {
+      if (mounted) setState(() => _progress = null);
+    }
+    if (!mounted) return;
+    if (!ok) {
+      messenger.showSnackBar(const SnackBar(content: Text('Can’t undo: entries were logged or changed since, and undoing would lose them.')));
+      return;
+    }
+    invalidateDayLog(ref, DateTime.now());
+    await _loadFlagged();
+    final before = _beforeApply;
+    setState(() {
+      _lastApply = null;
+      _beforeApply = null;
+      if (before != null) {
+        _report = before.$1;
+        _picked
+          ..clear()
+          ..addAll(before.$2);
+        _leaveIfDone();
+      } else {
+        // From an earlier visit: what's shown may no longer fit.
+        _report = null;
+        _part = null;
+      }
+    });
+    messenger.showSnackBar(const SnackBar(content: Text('Put back as it was before the last tidy')));
+  }
+
   /// The fixes in [_part], or all of them on the list of parts.
   List<TidyFix> _inPart(TidyReport r) => [
     for (final f in r.fixes)
@@ -155,6 +306,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     } else {
       _setRange(_Range.lastMonth);
     }
+    _restore();
   }
 
   void _setRange(_Range range) {
@@ -185,6 +337,10 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
 
   @override
   void dispose() {
+    if (_saveTimer?.isActive ?? false) {
+      _saveTimer!.cancel();
+      _saveNow();
+    }
     _keepAwake(false);
     super.dispose();
   }
@@ -197,13 +353,14 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
       _log.clear();
       _stop = false;
       _showLog = true;
+      _resumed = false;
     });
     await _keepAwake(true);
     TidyReport? found;
     try {
-      found = await _service.check(_start, _end);
+      found = _only(await _service.check(_start, _end));
       var fixes = found.fixes;
-      final ai = _askAi ? ref.read(aiClientProvider) : null;
+      final ai = _askAi && _lookFor.any(_aiParts.contains) ? ref.read(aiClientProvider) : null;
       if (ai != null) {
         _addLog('Checked by rule: ${found.fixes.length} suggestions, ${found.flags.length} worth a look.');
         final more = await _service.askAi(
@@ -216,7 +373,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
           log: _addLog,
           stopped: () => _stop,
         );
-        fixes = _merge(fixes, more);
+        fixes = _merge(fixes, _only(TidyReport(fixes: more)).fixes);
         _addLog('Done: ${fixes.length} suggestions to look over.');
       }
       _show(TidyReport(fixes: fixes, flags: found.flags));
@@ -244,6 +401,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
   void _show(TidyReport report, {bool keepPart = false}) {
     if (!mounted) return;
     setState(() {
+      if (!keepPart) _checkedAt = DateTime.now();
       _report = report;
       _shown.clear();
       // Back to the list when the part is done.
@@ -298,6 +456,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
         if (!fixes.contains(f)) f,
     ];
     final messenger = ScaffoldMessenger.of(context);
+    final before = (report, {..._picked});
     setState(() => _progress = 'Applying…');
     await _keepAwake(true);
     try {
@@ -310,27 +469,42 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
       if (mounted) invalidateDayLog(ref, DateTime.now());
       await _loadFlagged();
       _show(TidyReport(fixes: left, flags: report.flags), keepPart: true);
-      messenger.showSnackBar(SnackBar(content: Text('Tidied $applied ${applied == 1 ? 'entry' : 'entries'}')));
+      final last = await _service.lastApply();
+      if (mounted) {
+        setState(() {
+          _beforeApply = before;
+          _lastApply = last;
+        });
+      }
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Tidied $applied ${applied == 1 ? 'entry' : 'entries'}'),
+          duration: const Duration(seconds: 8),
+          action: SnackBarAction(label: 'Undo', onPressed: _undo),
+        ),
+      );
     } finally {
       await _keepAwake(false);
       if (mounted) setState(() => _progress = null);
     }
   }
 
-  Future<void> _dismiss(String key) async {
-    await _service.dismiss([key]);
+  Future<void> _dismiss(String key) => _dismissAll({key});
+
+  Future<void> _dismissAll(Set<String> keys) async {
+    await _service.dismiss(keys);
     final r = _report;
     if (r == null || !mounted) return;
     setState(() {
-      _picked.remove(key);
+      _picked.removeAll(keys);
       _report = TidyReport(
         fixes: [
           for (final f in r.fixes)
-            if (f.key != key) f,
+            if (!keys.contains(f.key)) f,
         ],
         flags: [
           for (final f in r.flags)
-            if (f.key != key) f,
+            if (!keys.contains(f.key)) f,
         ],
       );
       _leaveIfDone();
@@ -537,6 +711,30 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(child: Text('Look for', style: uiText(14, FontWeight.w600, c.foreground))),
+                    TextButton(
+                      onPressed: busy ? null : () => _setLookFor(_lookFor.length == _parts.length ? {} : {..._parts}),
+                      child: Text(_lookFor.length == _parts.length ? 'None' : 'All'),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final part in _parts)
+                      UiChoice(
+                        label: _short[part]!,
+                        selected: _lookFor.contains(part),
+                        tint: DayTone.food.tint(context),
+                        ink: DayTone.food.ink(context),
+                        onSelected: (on) => busy ? null : _setLookFor(on ? {..._lookFor, part} : ({..._lookFor}..remove(part))),
+                      ),
+                  ],
+                ),
                 const SizedBox(height: 8),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -545,6 +743,8 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
                   subtitle: Text(
                     ai == null
                         ? 'Set up the AI assistant in Me > Connections to find snacks, two foods in one name and brands'
+                        : !_lookFor.any(_aiParts.contains)
+                        ? 'Helps with snacks, two in one and brands; none of them is picked, so it isn’t asked'
                         : 'Finds snacks, two foods in one name and brands. Sends only the foods’ names',
                     style: small,
                   ),
@@ -553,7 +753,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
                 ),
                 const SizedBox(height: 8),
                 FilledButton.icon(
-                  onPressed: busy ? null : _check,
+                  onPressed: busy || _lookFor.isEmpty ? null : _check,
                   style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                   icon: const Icon(Icons.search),
                   label: const Text('Check'),
@@ -632,7 +832,8 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 18, 4, 0),
             child: Text(
-              '${[if (n > 0) '$n ${n == 1 ? 'suggestion' : 'suggestions'}', if (report.flags.isNotEmpty) '${report.flags.length} worth a look'].join(' · ')}. Open a part to go through it on its own.',
+              '${[if (n > 0) '$n ${n == 1 ? 'suggestion' : 'suggestions'}', if (report.flags.isNotEmpty) '${report.flags.length} worth a look'].join(' · ')}. Open a part to go through it on its own.'
+              '${_resumed && _checkedAt != null ? ' Picked up from your check on ${DateFormat('d MMM, HH:mm').format(_checkedAt!)}; check again for anything new.' : ''}',
               style: uiText(13, FontWeight.w500, c.mutedForeground),
             ),
           ),
@@ -735,36 +936,72 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
             ),
           ),
         ];
-        _paged(
-          type,
-          group,
-          children,
-          build: (page) => [
-            for (final f in page)
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                activeColor: tone.ink(context),
-                value: _picked.contains(f.key),
-                onChanged: busy ? null : (on) => setState(() => on! ? _picked.add(f.key) : _picked.remove(f.key)),
-                title: _change(f.label, tone.ink(context)),
-                subtitle: switch ([if (f.date != null) date.format(f.date!), if (f.guess) 'AI’s guess', if (f.typo) 'Maybe a typo'].join(' · ')) {
-                  '' => null,
-                  final line => Text(line, style: small),
-                },
-                secondary: f.type == TidyFix.placeType
-                    ? Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(icon: const Icon(Icons.edit_outlined), tooltip: 'Add what you had', onPressed: busy ? null : () => _openFix(f)),
-                          IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismiss(f.key)),
-                        ],
-                      )
-                    : IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismiss(f.key)),
-              ),
-          ],
-        );
+        if (type == TidyFix.renameType || type == _typos) {
+          // One row a food: every name going to it, ticked together.
+          final byTarget = <String, List<TidyFix>>{};
+          for (final f in group) {
+            (byTarget[f.mainName!.toLowerCase()] ??= []).add(f);
+          }
+          _paged(
+            type,
+            byTarget.values.toList(),
+            children,
+            build: (page) => [
+              for (final names in page)
+                () {
+                  final keys = {for (final f in names) f.key};
+                  final ticked = keys.where(_picked.contains).length;
+                  final entries = names.fold(0, (n, f) => n + (f.count ?? 0));
+                  return CheckboxListTile(
+                    dense: true,
+                    tristate: true,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    activeColor: tone.ink(context),
+                    value: ticked == keys.length ? true : (ticked == 0 ? false : null),
+                    onChanged: busy ? null : (_) => setState(() => ticked == keys.length ? _picked.removeAll(keys) : _picked.addAll(keys)),
+                    title: _change(
+                      '${names.map((f) => f.name).join(', ')} → ${names.first.mainName} (${entries == 1 ? '1 entry' : '$entries entries'})',
+                      tone.ink(context),
+                    ),
+                    subtitle: names.any((f) => f.guess) ? Text('AI’s guess', style: small) : null,
+                    secondary: IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismissAll(keys)),
+                  );
+                }(),
+            ],
+          );
+        } else {
+          _paged(
+            type,
+            group,
+            children,
+            build: (page) => [
+              for (final f in page)
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  activeColor: tone.ink(context),
+                  value: _picked.contains(f.key),
+                  onChanged: busy ? null : (on) => setState(() => on! ? _picked.add(f.key) : _picked.remove(f.key)),
+                  title: _change(f.label, tone.ink(context)),
+                  subtitle: switch ([if (f.date != null) date.format(f.date!), if (f.guess) 'AI’s guess', if (f.typo) 'Maybe a typo'].join(' · ')) {
+                    '' => null,
+                    final line => Text(line, style: small),
+                  },
+                  secondary: f.type == TidyFix.placeType
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(icon: const Icon(Icons.edit_outlined), tooltip: 'Add what you had', onPressed: busy ? null : () => _openFix(f)),
+                            IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismiss(f.key)),
+                          ],
+                        )
+                      : IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismiss(f.key)),
+                ),
+            ],
+          );
+        }
         panel(children);
       }
       if (part == _flags && report.flags.isNotEmpty) {
@@ -808,6 +1045,11 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
               enabled: !busy,
               itemBuilder: (_) => [
                 PopupMenuItem(onTap: _loadFile, child: const Text('Load suggestions from a file')),
+                if (_lastApply case final last?)
+                  PopupMenuItem(
+                    onTap: _undo,
+                    child: Text('Undo the last tidy (${last.count} ${last.count == 1 ? 'entry' : 'entries'}, ${DateFormat('d MMM, HH:mm').format(last.at)})'),
+                  ),
                 PopupMenuItem(
                   onTap: () async {
                     final messenger = ScaffoldMessenger.of(context);

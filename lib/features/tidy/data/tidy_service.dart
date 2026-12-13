@@ -493,6 +493,91 @@ class TidyService {
   /// Applies [fixes] in [TidyFix.types] order.
   /// Returns how many changed something.
   Future<int> apply(List<TidyFix> fixes, {TidyProgress? progress}) async {
+    await _snapshot();
+    final applied = await _apply(fixes, progress: progress);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_undoKey, jsonEncode({'at': DateTime.now().toIso8601String(), 'count': applied, 'print': await _fingerprint()}));
+    return applied;
+  }
+
+  /// What Apply changes: meals, foods (with their other names) and, for a
+  /// cab ride, spending.
+  static const _undoTables = ['meal_entries', 'food_items', 'spending_entries'];
+  static const _undoKey = 'tidy_undo_v1';
+
+  /// Copies the tables Apply changes, so the last apply can be undone.
+  Future<void> _snapshot() async {
+    final db = await _db.database;
+    await db.transaction((txn) async {
+      for (final t in _undoTables) {
+        await txn.execute('DROP TABLE IF EXISTS tidy_undo_$t');
+        await txn.execute('CREATE TABLE tidy_undo_$t AS SELECT * FROM $t');
+      }
+    });
+  }
+
+  /// A sum of every row in the tables Apply changes, to tell whether
+  /// anything has changed since.
+  Future<String> _fingerprint() async {
+    final db = await _db.database;
+    var h = 0xcbf29ce484222325;
+    for (final t in _undoTables) {
+      for (final row in await db.rawQuery('SELECT * FROM $t ORDER BY id')) {
+        for (final unit in jsonEncode(row).codeUnits) {
+          h = ((h ^ unit) * 0x100000001b3) & 0xFFFFFFFFFFFF;
+        }
+      }
+    }
+    return h.toRadixString(16);
+  }
+
+  /// The last apply, if it can still be undone: when, how many entries,
+  /// and whether anything was logged or changed since (then it can't).
+  Future<({DateTime at, int count, bool changedSince})?> lastApply() async {
+    final saved = (await SharedPreferences.getInstance()).getString(_undoKey);
+    if (saved == null) return null;
+    final j = jsonDecode(saved) as Map<String, dynamic>;
+    return (at: DateTime.parse(j['at'] as String), count: j['count'] as int, changedSince: j['print'] != await _fingerprint());
+  }
+
+  /// Puts meals, foods and spending back as they were before the last
+  /// apply. Only when nothing has changed since, so nothing newer is lost;
+  /// false when it couldn't.
+  Future<bool> undo() async {
+    final last = await lastApply();
+    if (last == null || last.changedSince) return false;
+    final db = await _db.database;
+    await db.transaction((txn) async {
+      for (final t in _undoTables) {
+        await txn.delete(t);
+        await txn.execute('INSERT INTO $t SELECT * FROM tidy_undo_$t');
+        await txn.execute('DROP TABLE tidy_undo_$t');
+      }
+    });
+    await (await SharedPreferences.getInstance()).remove(_undoKey);
+    return true;
+  }
+
+  static const _sessionKey = 'tidy_session_v1';
+
+  /// Keeps a check's results, what's ticked and where you were, to pick up
+  /// next time; null forgets it.
+  static Future<void> saveSession(Map<String, Object?>? session) async {
+    final prefs = await SharedPreferences.getInstance();
+    session == null ? await prefs.remove(_sessionKey) : await prefs.setString(_sessionKey, jsonEncode(session));
+  }
+
+  static Future<Map<String, dynamic>?> loadSession() async {
+    final saved = (await SharedPreferences.getInstance()).getString(_sessionKey);
+    if (saved == null) return null;
+    try {
+      return jsonDecode(saved) as Map<String, dynamic>;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<int> _apply(List<TidyFix> fixes, {TidyProgress? progress}) async {
     final catalog = CatalogRepository(_db);
     final db = await _db.database;
     final ordered = [for (final t in TidyFix.types) ...fixes.where((f) => f.type == t)];

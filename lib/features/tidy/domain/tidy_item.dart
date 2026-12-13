@@ -109,6 +109,8 @@ class TidyFix {
     'brand': ?brand,
     'count': ?count,
     if (type == renameType) 'to': mainName,
+    if (guess) 'guess': true,
+    if (typo) 'typo': true,
   };
 
   /// One from a suggestions file, or null when it doesn't make sense.
@@ -120,6 +122,15 @@ class TidyFix {
       _ => null,
     };
     final meal = j['meal'];
+    final fix = _fromJson(j, name, date, meal);
+    if (fix == null) return null;
+    final marked = j['typo'] == true && fix.type == renameType
+        ? TidyFix.rename(name: fix.name!, to: fix.mainName!, count: fix.count ?? 0, typo: true)
+        : fix;
+    return j['guess'] == true ? marked.asGuess() : marked;
+  }
+
+  static TidyFix? _fromJson(Map<String, dynamic> j, String name, DateTime? date, Object? meal) {
     return switch (j['type']) {
       kindType when meal is int && (j['kind'] == 'meal' || j['kind'] == 'snack' || j['kind'] == 'drink') => TidyFix.kind(mealId: meal, name: name, date: date, kind: j['kind'] as String),
       splitType when meal is int && j['parts'] is List && (j['parts'] as List).whereType<String>().length > 1 =>
@@ -148,6 +159,14 @@ class TidyFlag {
   final String reason;
 
   String get key => 'flag:$mealId:$reason';
+
+  Map<String, Object?> toJson() => {'meal': mealId, 'name': name, 'date': date.toIso8601String(), 'reason': reason};
+
+  static TidyFlag? fromJson(Map<String, dynamic> j) => switch (j) {
+        {'meal': final int meal, 'name': final String name, 'date': final String date, 'reason': final String reason} when DateTime.tryParse(date) != null =>
+          TidyFlag(mealId: meal, name: name, date: DateTime.parse(date), reason: reason),
+        _ => null,
+      };
 }
 
 /// What a check found.
@@ -158,4 +177,11 @@ class TidyReport {
   final List<TidyFlag> flags;
 
   bool get isEmpty => fixes.isEmpty && flags.isEmpty;
+
+  Map<String, Object?> toJson() => {'fixes': [for (final f in fixes) f.toJson()], 'flags': [for (final f in flags) f.toJson()]};
+
+  static TidyReport fromJson(Map<String, dynamic> j) => TidyReport(
+        fixes: [for (final f in (j['fixes'] as List? ?? const [])) if (f is Map<String, dynamic>) ?TidyFix.fromJson(f)],
+        flags: [for (final f in (j['flags'] as List? ?? const [])) if (f is Map<String, dynamic>) ?TidyFlag.fromJson(f)],
+      );
 }
