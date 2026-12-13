@@ -17,6 +17,13 @@ Future<void> settle(WidgetTester tester) async {
   }
 }
 
+/// Scrolls to the part [title] on the list of parts and opens it.
+Future<void> openPart(WidgetTester tester, String title) async {
+  await tester.scrollUntilVisible(find.text(title), 200, scrollable: find.byType(Scrollable).first);
+  await tester.tap(find.text(title));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('checks a range, ticks the fixes and applies them, at phone width', (tester) async {
     SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
@@ -33,6 +40,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Check'));
     await settle(tester);
+    await openPart(tester, 'Sides logged on their own');
     await tester.scrollUntilVisible(find.text('Fries → a side of McSpicy'), 200);
     expect(find.text('Fries → a side of McSpicy'), findsOneWidget);
     await tester.tap(find.text('Apply 1'));
@@ -93,8 +101,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Check'));
     await settle(tester);
-    await tester.scrollUntilVisible(find.text('Review one by one (2)'), 200);
-    await tester.tap(find.text('Review one by one (2)'));
+    await tester.scrollUntilVisible(find.text('Or review all 2 one by one'), 200);
+    await tester.tap(find.text('Or review all 2 one by one'));
     await settle(tester);
 
     expect(find.text('1 of 2'), findsOneWidget);
@@ -115,7 +123,7 @@ void main() {
 
     await tester.tap(find.text('Back to the list'));
     await settle(tester);
-    expect(find.textContaining('Review one by one'), findsNothing);
+    expect(find.textContaining('one by one'), findsNothing);
     expect(find.text('Apply 1'), findsNothing);
   });
 
@@ -134,7 +142,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Check'));
     await settle(tester);
-    await tester.scrollUntilVisible(find.text('Snacks and drinks, not meals  30', findRichText: true), 200, scrollable: find.byType(Scrollable).first);
+    await openPart(tester, 'Snacks and drinks, not meals');
+    expect(find.text('Check'), findsNothing, reason: 'a part shows only itself');
+    expect(find.text('Snacks and drinks, not meals  30', findRichText: true), findsOneWidget);
     final more = find.text('Show 5 more (5 left)');
     await tester.scrollUntilVisible(more, 300);
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -150));
@@ -144,6 +154,42 @@ void main() {
     expect(more, findsNothing);
     await tester.scrollUntilVisible(find.text('Kopi 29 → a drink'), 300);
     expect(find.text('Apply 30'), findsOneWidget);
+  });
+
+  testWidgets('each part on its own: applying one keeps the others, and back returns to the parts', (tester) async {
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    final db = await openTestDatabase();
+    addTearDown(closeTestDatabase);
+    tester.view.physicalSize = const Size(360 * 3, 800 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final day = DateTime(2026, 10, 14);
+    final teh = await tester.runAsync(() => db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 10, 14, 9), name: 'Teh Peng')));
+    final laksa = await tester.runAsync(() => db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 10, 14, 15), name: '2x Laksa')));
+
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(home: TidyScreen(start: day, end: day))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Check'));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('Quantities in the name'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Snacks and drinks, not meals'), findsOneWidget);
+    expect(find.textContaining('Apply'), findsNothing, reason: 'apply works a part at a time');
+
+    // Open a part and go back without applying.
+    await openPart(tester, 'Quantities in the name');
+    expect(find.text('Snacks and drinks, not meals'), findsNothing);
+    await tester.tap(find.text('All parts'));
+    await tester.pumpAndSettle();
+
+    await openPart(tester, 'Snacks and drinks, not meals');
+    await tester.tap(find.text('Apply 1'));
+    await settle(tester);
+    expect((await tester.runAsync(() => db.getMealEntry(teh!)))!.kind, MealKind.drink);
+    expect((await tester.runAsync(() => db.getMealEntry(laksa!)))!.name, '2x Laksa', reason: 'the other part waits');
+    await tester.scrollUntilVisible(find.text('Quantities in the name'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Quantities in the name'), findsOneWidget, reason: 'the done part closes, back to the list');
+    expect(find.text('Snacks and drinks, not meals'), findsNothing);
+    expect(find.text('1 ticked'), findsOneWidget);
   });
 
   testWidgets('How it works is open the first time, folded after', (tester) async {
