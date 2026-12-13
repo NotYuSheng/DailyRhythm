@@ -21,6 +21,21 @@ final tagUseCountsProvider = FutureProvider<Map<int, int>>((ref) async {
   return db.getTagUseCounts();
 });
 
+/// When each tag was last on a day or a moment.
+final tagLastUsedProvider = FutureProvider<Map<int, DateTime>>((ref) async {
+  final db = await ref.watch(databaseProvider).database;
+  final rows = await db.rawQuery('''
+    SELECT tag_id, MAX(date) AS last FROM (
+      SELECT tagId AS tag_id, date FROM activity_entries
+      UNION ALL SELECT t.tag_id, j.date FROM journal_entry_tags t JOIN journal_entries j ON j.id = t.entry_id
+    ) GROUP BY tag_id
+  ''');
+  return {
+    for (final r in rows)
+      if (DateTime.tryParse(r['last'] as String? ?? '') case final d?) r['tag_id'] as int: d,
+  };
+});
+
 /// Tags by category provider
 final tagsByCategoryProvider = FutureProvider.family<List<Tag>, String>((ref, category) async {
   final db = ref.watch(databaseProvider);

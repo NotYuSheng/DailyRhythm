@@ -6,6 +6,9 @@ import '../../../garden/presentation/garden_style.dart';
 import '../../data/models/metric_data.dart';
 import '../../data/providers/metrics_providers.dart';
 import '../../data/services/insights_service.dart';
+import '../../data/services/level_report.dart';
+import '../../../tags/presentation/screens/tags_screen.dart' show sinceText;
+import 'days_list.dart';
 
 /// "1h 40m" from minutes.
 String _span(num minutes) {
@@ -511,5 +514,122 @@ class MoneyInsightsSection extends ConsumerWidget {
         ),
       ],
     );
+  }
+}
+
+/// Symptoms over the period: each with its days (open to see them), the
+/// period before, and the last time; what goes with them; and the watch's
+/// resting heart rate and HRV.
+class HealthInsightsSection extends ConsumerWidget {
+  const HealthInsightsSection({super.key, required this.range});
+
+  final DateRange range;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = GardenColors.of(context);
+    final h = ref.watch(healthInsightsProvider(range)).value;
+    if (h == null) return const SizedBox.shrink();
+    final before = previousPeriod(range) == null ? null : previousWord(range);
+    final today = DateTime.now();
+    String change(double? now, double? was, String unit) {
+      if (now == null) return 'No watch data';
+      final base = '${now.round()} $unit on average';
+      if (was == null || before == null) return base;
+      final d = (now - was).round();
+      return d == 0 ? '$base, the same as $before' : '$base, ${d.abs()} ${d > 0 ? 'higher' : 'lower'} than $before';
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GardenSection(
+          title: 'Symptoms',
+          subtitle: h.symptoms.isEmpty ? null : 'On ${_days(h.symptomDays)} of ${h.days}. Open one to see its days',
+          colors: colors,
+          child: h.symptoms.isEmpty
+              ? Text('None logged in this period.', style: uiText(13, FontWeight.w400, colors.muted))
+              : Column(
+                  children: [
+                    for (final s in h.symptoms)
+                      ExpandableDays(
+                        days: s.days,
+                        header: _Fact(
+                          Icons.healing_outlined,
+                          DayTone.body,
+                          '${s.name}  ·  ${_days(s.days.length)}',
+                          [
+                            if (s.before != null && before != null) '${s.before} $before',
+                            if (s.last != null) 'last ${sinceText(s.last!, today)}',
+                          ].join(', '),
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+        if (h.symptoms.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          GardenSection(
+            title: 'What goes with symptom days',
+            subtitle: 'How often a day had a symptom, with and without each thing. Goes together, not necessarily causes',
+            colors: colors,
+            child: AssociationList(found: h.links, unit: 'days', empty: 'Nothing stands out yet. A longer period shows more.'),
+          ),
+        ],
+        if (h.restingHr != null || h.hrv != null) ...[
+          const SizedBox(height: 14),
+          GardenSection(
+            title: 'Heart',
+            subtitle: 'From your watch',
+            colors: colors,
+            child: Column(
+              children: [
+                _Fact(Icons.favorite_border, DayTone.body, 'Resting heart rate', change(h.restingHr, h.restingHrBefore, 'bpm')),
+                if (h.hrv != null) _Fact(Icons.monitor_heart_outlined, DayTone.body, 'HRV', change(h.hrv, h.hrvBefore, 'ms')),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Activities not done for a while: days since, against how often they
+/// usually come round. Open one to see its days.
+class BeenAWhileSection extends ConsumerWidget {
+  const BeenAWhileSection({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = GardenColors.of(context);
+    final found = ref.watch(sinceLastProvider).value ?? const <SinceLast>[];
+    if (found.isEmpty) return const SizedBox.shrink();
+    // Overdue first: longest past their usual gap.
+    final overdue = [...found]..sort((a, b) => (b.days / (b.usualGap ?? 1).clamp(1, 1e9)).compareTo(a.days / (a.usualGap ?? 1).clamp(1, 1e9)));
+    return GardenSection(
+      title: 'Been a while',
+      subtitle: 'Since you last did these, against how often they usually come round',
+      colors: colors,
+      child: Column(
+        children: [
+          for (final s in overdue.take(8))
+            _Fact(
+              Icons.history,
+              DayTone.tag,
+              '${s.name}  ·  ${s.days} days',
+              [
+                'Last on ${_date(s.last)}',
+                if (s.usualGap case final g?) g <= 1.5 ? 'usually most days' : 'usually every ${g.round()} days',
+              ].join(', '),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static String _date(DateTime d) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return '${d.day} ${months[d.month - 1]}${d.year == DateTime.now().year ? '' : ' ${d.year}'}';
   }
 }

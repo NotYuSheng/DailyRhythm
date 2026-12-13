@@ -43,6 +43,9 @@ class InsightDay {
   /// Activity tags, routine ones included.
   Set<String> tags = {};
 
+  /// Symptom tags.
+  Set<String> symptoms = {};
+
   /// Evening things, for the night after: a drink with alcohol, a meal
   /// in the last three hours before bed, caffeine after 14:00, and hard
   /// exercise from 17:00.
@@ -314,6 +317,52 @@ class MoneyInsights {
   final List<Association> cabLinks, spendLinks;
 }
 
+/// One symptom over a period: the days it was on, the period before, and
+/// the last time ever.
+class SymptomCount {
+  const SymptomCount({required this.name, required this.days, this.before, this.last});
+
+  final String name;
+  final List<DateTime> days;
+
+  /// Days in the period before, when there is one.
+  final int? before;
+  final DateTime? last;
+}
+
+/// Health: symptoms, what goes with days that have one, and the watch's
+/// resting heart rate and HRV against the period before.
+class HealthInsights {
+  const HealthInsights({
+    this.symptoms = const [],
+    this.symptomDays = 0,
+    this.days = 0,
+    this.links = const [],
+    this.restingHr,
+    this.restingHrBefore,
+    this.hrv,
+    this.hrvBefore,
+  });
+
+  final List<SymptomCount> symptoms;
+  final int symptomDays, days;
+  final List<Association> links;
+  final double? restingHr, restingHrBefore, hrv, hrvBefore;
+}
+
+/// An activity not done for a while: days since, and how often it
+/// usually comes round.
+class SinceLast {
+  const SinceLast({required this.name, required this.last, required this.days, required this.uses, this.usualGap});
+
+  final String name;
+  final DateTime last;
+  final int days, uses;
+
+  /// The middle gap, in days, between its uses.
+  final double? usualGap;
+}
+
 class InsightsService {
   InsightsService(this._db);
 
@@ -335,7 +384,9 @@ class InsightsService {
     }
     InsightDay? on(DateTime d) => byDay[dayOf(d)];
 
-    final activityTags = {for (final t in await _db.getAllTags()) if (t.knownKind == TagKind.activity) t.name};
+    final allTags = await _db.getAllTags();
+    final activityTags = {for (final t in allTags) if (t.knownKind == TagKind.activity) t.name};
+    final symptomTags = {for (final t in allTags) if (t.knownKind == TagKind.symptom) t.name};
     for (final l in await GardenRepository(_db).logsInRange(before, end)) {
       final d = on(l.date);
       if (d == null) continue;
@@ -345,7 +396,8 @@ class InsightsService {
         ..steps = l.steps
         ..effort = l.effort
         ..diet = l.diet
-        ..tags = {for (final t in l.tagNames) if (activityTags.contains(t)) t};
+        ..tags = {for (final t in l.tagNames) if (activityTags.contains(t)) t}
+        ..symptoms = {for (final t in l.tagNames) if (symptomTags.contains(t)) t};
     }
     final sleep = {for (final e in await _db.getSleepEntriesInRange(DateTime(before.year, before.month, before.day - 1), end)) dayOf(e.date): e};
     for (final d in byDay.values) {
@@ -711,6 +763,80 @@ class InsightsService {
         compare(inRange, 'Ate out (not home cooked)', (d) => d.meals.isEmpty ? null : d.meals.any((m) => m.foodSource != null && m.foodSource != FoodSource.homemade), spent),
       ]),
     );
+  }
+
+
+  Future<HealthInsights> health(DateRange range, {required ValueRange sleepRange, DateRange? before}) async {
+    final all = await days(range);
+    final inRange = all.skip(1).toList();
+    final earlier = before == null ? const <InsightDay>[] : (await days(before)).skip(1).toList();
+    final dayBefore = {for (final (i, d) in all.indexed) if (i > 0) d.date: all[i - 1]};
+    final db = await _db.database;
+    final lastRows = await db.rawQuery(
+      "SELECT t.name, MAX(a.date) AS last FROM activity_entries a JOIN tags t ON t.id = a.tagId WHERE t.kind = 'symptom' GROUP BY t.id",
+    );
+    final last = {for (final r in lastRows) r['name'] as String: DateTime.tryParse(r['last'] as String? ?? '')};
+    final names = {for (final d in inRange) ...d.symptoms};
+    final symptoms = [
+      for (final n in names)
+        SymptomCount(
+          name: n,
+          days: [for (final d in inRange) if (d.symptoms.contains(n)) d.date],
+          before: before == null ? null : earlier.where((d) => d.symptoms.contains(n)).length,
+          last: last[n],
+        ),
+    ]..sort((a, b) => b.days.length.compareTo(a.days.length));
+    final hadOne = Outcome('a symptom', (d) => d.symptoms.isEmpty ? 0 : 100, format: (v) => '${v.round()}%', threshold: 8, higherIsBetter: false);
+    double? mean(Iterable<double?> v) {
+      final known = [for (final x in v) ?x];
+      return known.isEmpty ? null : known.reduce((a, b) => a + b) / known.length;
+    }
+
+    bool? short(InsightDay d) => d.sleepHours == null ? null : d.sleepHours! < sleepRange.low;
+    return HealthInsights(
+      symptoms: symptoms,
+      symptomDays: inRange.where((d) => d.symptoms.isNotEmpty).length,
+      days: inRange.length,
+      links: symptoms.isEmpty
+          ? const []
+          : ranked([
+              compare(inRange, 'After a short night (under ${_whole(sleepRange.low)}h)', short, hadOne),
+              compare(inRange, 'After alcohol the evening before', (d) => dayBefore[d.date]?.alcohol, hadOne),
+              compare(inRange, 'After a late meal the evening before', (d) => dayBefore[d.date]?.bedTonight == null ? null : dayBefore[d.date]!.lateMeal, hadOne),
+              compare(inRange, 'Stress above usual', (d) => d.stress == null ? null : d.stress! >= 1, hadOne),
+              compare(inRange, 'Exercised', (d) => d.exercised, hadOne),
+              compare(inRange, 'The day after a hard workout', (d) => (dayBefore[d.date]?.effort ?? 0) >= 4, hadOne),
+              compare(inRange, 'Ate on the healthy side (4–5)', (d) => d.diet == null ? null : d.diet! >= 3.5, hadOne),
+              compare(inRange, '8,000 steps or more', (d) => d.steps == null ? null : d.steps! >= 8000, hadOne),
+            ]),
+      restingHr: mean(inRange.map((d) => d.restingHr)),
+      restingHrBefore: before == null ? null : mean(earlier.map((d) => d.restingHr)),
+      hrv: mean(inRange.map((d) => d.hrv)),
+      hrvBefore: before == null ? null : mean(earlier.map((d) => d.hrv)),
+    );
+  }
+
+  /// Activities by how long since they were last done, longest first:
+  /// those done at least [minUses] times, last more than a week ago.
+  Future<List<SinceLast>> sinceLast({DateTime? today, int minUses = 3}) async {
+    final now = dayOf(today ?? DateTime.now());
+    final db = await _db.database;
+    final rows = await db.rawQuery(
+      "SELECT t.name, a.date FROM activity_entries a JOIN tags t ON t.id = a.tagId WHERE t.kind = 'activity' GROUP BY t.id, a.date ORDER BY a.date",
+    );
+    final dates = <String, List<DateTime>>{};
+    for (final r in rows) {
+      if (DateTime.tryParse(r['date'] as String) case final d?) (dates[r['name'] as String] ??= []).add(dayOf(d));
+    }
+    final found = <SinceLast>[];
+    for (final MapEntry(key: name, value: ds) in dates.entries) {
+      if (ds.length < minUses) continue;
+      final since = now.difference(ds.last).inDays;
+      if (since < 8) continue;
+      final gaps = [for (var i = 1; i < ds.length; i++) ds[i].difference(ds[i - 1]).inDays]..sort();
+      found.add(SinceLast(name: name, last: ds.last, days: since, uses: ds.length, usualGap: gaps.isEmpty ? null : gaps[gaps.length ~/ 2].toDouble()));
+    }
+    return found..sort((a, b) => b.days.compareTo(a.days));
   }
 
   static final ratingOutcomes = [

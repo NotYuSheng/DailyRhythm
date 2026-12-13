@@ -86,6 +86,7 @@ class _MetricsScreenState extends ConsumerState<MetricsScreen> {
         MomentsSection(range: range),
         FunFactsSection(range: range),
         _buildActivityBreakdown(),
+        const BeenAWhileSection(),
       ],
       _Area.sleep => [
         SleepPatternSection(range: range),
@@ -121,6 +122,7 @@ class _MetricsScreenState extends ConsumerState<MetricsScreen> {
         FoodSection(range: range),
         FoodInsightsSection(range: range),
       ],
+      _Area.health => [HealthInsightsSection(range: range)],
       _Area.money => [
         MoneySection(range: range),
         FoodSection(range: range, spending: true),
@@ -315,7 +317,8 @@ enum _Area {
   mood('Mood'),
   exercise('Exercise'),
   food('Food'),
-  money('Money');
+  money('Money'),
+  health('Health');
 
   const _Area(this.label);
 
