@@ -114,27 +114,36 @@ class _ActivitiesScreenState extends ConsumerState<ActivitiesScreen> {
     return [for (final n in names) (n, groups[n]!)];
   }
 
-  /// Opened by hand, or open because the day has a symptom.
-  bool? _symptomsOpen;
-
   static const _weekdays = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays'];
 
-  Widget _chips(List<Tag> tags, Set<int> picked, Set<int> frequent, DayTone tone) => Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          // The ones you pick most come first.
-          for (final tag in [...tags.where((t) => frequent.contains(t.id)), ...tags.where((t) => !frequent.contains(t.id))])
-            UiChoice(
-              label: tag.name,
-              avatar: Icon(tagIcon(tag), size: 16, color: picked.contains(tag.id) ? tone.ink(context) : context.theme.colors.mutedForeground),
-              selected: picked.contains(tag.id),
-              tint: tone.tint(context),
-              ink: tone.ink(context),
-              onSelected: (on) => setState(() => on ? picked.add(tag.id!) : picked.remove(tag.id)),
-            ),
-        ],
-      );
+  Widget _chips(List<Tag> tags, Set<int> picked, Set<int> frequent, DayTone tone) {
+    final c = context.theme.colors;
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        // The ones you pick most come first, tinted and bold, outlined.
+        for (final tag in [...tags.where((t) => frequent.contains(t.id)), ...tags.where((t) => !frequent.contains(t.id))])
+          () {
+            final on = picked.contains(tag.id);
+            final usual = frequent.contains(tag.id);
+            return ChoiceChip(
+              avatar: Icon(tagIcon(tag), size: 16, color: on ? Colors.white : (usual ? tone.ink(context) : c.mutedForeground)),
+              label: Text(tag.name),
+              showCheckmark: false,
+              selected: on,
+              tooltip: usual ? 'One of your usual' : null,
+              // Picked: solid. One of your usual, not picked: tinted and bold.
+              selectedColor: tone.ink(context),
+              backgroundColor: usual ? tone.tint(context) : null,
+              side: BorderSide(color: on ? tone.ink(context) : (usual ? tone.ink(context).withValues(alpha: 0.45) : c.border)),
+              labelStyle: uiText(14, on || usual ? FontWeight.w700 : FontWeight.w500, on ? Colors.white : (usual ? tone.ink(context) : c.foreground)),
+              onSelected: (v) => setState(() => v ? picked.add(tag.id!) : picked.remove(tag.id)),
+            );
+          }(),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -151,8 +160,6 @@ class _ActivitiesScreenState extends ConsumerState<ActivitiesScreen> {
 
     // Usual for this weekday and not ticked: a question, not a shortcut.
     final missing = [for (final t in activities) if (usual.contains(t.id) && !(picked?.contains(t.id) ?? true)) t.name];
-    final symptomsPicked = picked == null ? 0 : symptoms.where((t) => picked.contains(t.id)).length;
-    final symptomsOpen = _symptomsOpen ?? symptomsPicked > 0;
 
     return Scaffold(
       backgroundColor: c.background,
@@ -160,6 +167,9 @@ class _ActivitiesScreenState extends ConsumerState<ActivitiesScreen> {
         backgroundColor: c.background,
         scrolledUnderElevation: 0,
         title: Text(isToday ? 'What today included' : 'What the day included', style: uiText(18, FontWeight.w700, c.foreground)),
+        actions: [
+          TextButton(onPressed: picked == null || _saving ? null : () => _save(picked), child: const Text('Save')),
+        ],
       ),
       body: picked == null
           ? const Center(child: CircularProgressIndicator())
@@ -196,29 +206,10 @@ class _ActivitiesScreenState extends ConsumerState<ActivitiesScreen> {
                   UiCard(title: group ?? 'Activities', children: [_chips(groupTags, picked, frequent, DayTone.tag)]),
                   const SizedBox(height: 12),
                 ],
-                if (symptoms.isNotEmpty)
-                  UiCard(
-                    children: [
-                      InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () => setState(() => _symptomsOpen = !symptomsOpen),
-                        child: Row(
-                          children: [
-                            Expanded(child: Text('Symptoms', style: uiText(15, FontWeight.w700, c.foreground))),
-                            Text(symptomsPicked == 0 ? 'None' : '$symptomsPicked', style: uiText(13, FontWeight.w500, c.mutedForeground)),
-                            const SizedBox(width: 4),
-                            Icon(symptomsOpen ? Icons.expand_less : Icons.expand_more, color: c.mutedForeground),
-                          ],
-                        ),
-                      ),
-                      if (symptomsOpen)
-                        for (final (group, groupTags) in _byGroup(symptoms)) ...[
-                          if (group != null) Padding(padding: const EdgeInsets.only(top: 10, bottom: 6), child: Text(group, style: uiText(13, FontWeight.w600, c.mutedForeground))),
-                          if (group == null) const SizedBox(height: 10),
-                          _chips(groupTags, picked, frequent, DayTone.body),
-                        ],
-                    ],
-                  ),
+                for (final (group, groupTags) in _byGroup(symptoms)) ...[
+                  UiCard(title: group == null ? 'Symptoms' : 'Symptoms · $group', children: [_chips(groupTags, picked, frequent, DayTone.body)]),
+                  const SizedBox(height: 12),
+                ],
                 const SizedBox(height: 4),
                 Align(
                   alignment: Alignment.centerLeft,
@@ -234,17 +225,6 @@ class _ActivitiesScreenState extends ConsumerState<ActivitiesScreen> {
                 ),
               ],
             ),
-      bottomNavigationBar: SafeArea(
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-          decoration: BoxDecoration(color: c.card, border: Border(top: BorderSide(color: c.border))),
-          child: FilledButton(
-            onPressed: picked == null || _saving ? null : () => _save(picked),
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-            child: const Text('Save'),
-          ),
-        ),
-      ),
     );
   }
 }
