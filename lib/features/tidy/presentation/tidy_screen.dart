@@ -53,6 +53,40 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
   TidyReport? _report;
   final _picked = <String>{};
 
+  /// The part being worked through (a [TidyFix] type, [_typos] or
+  /// [_flags]); null shows the list of parts.
+  String? _part;
+  static const _typos = 'typo', _flags = 'flags';
+
+  /// The parts, in the order they're best done: names before the rest.
+  static const _parts = [
+    TidyFix.rideType,
+    TidyFix.renameType,
+    _typos,
+    TidyFix.kindType,
+    TidyFix.splitType,
+    TidyFix.sideType,
+    TidyFix.quantityType,
+    TidyFix.placeType,
+    TidyFix.brandType,
+    _flags,
+  ];
+
+  /// Which part [fix] is in: typos apart from other renames.
+  static String partOf(TidyFix fix) => fix.type == TidyFix.renameType && fix.typo ? _typos : fix.type;
+
+  static String _title(String part) => switch (part) {
+    _typos => 'Typos in names',
+    _flags => 'Worth a look',
+    _ => TidyFix.titles[part] ?? part,
+  };
+
+  /// The fixes in [_part], or all of them on the list of parts.
+  List<TidyFix> _inPart(TidyReport r) => [
+    for (final f in r.fixes)
+      if (_part == null || partOf(f) == _part) f,
+  ];
+
   /// How many rows each section shows; a page more at a time.
   static const _page = 25;
   final _shown = <String, int>{};
@@ -66,7 +100,11 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     if (left > 0) {
       items.add(
         Center(
-          child: TextButton.icon(onPressed: () => setState(() => _shown[section] = shown + _page), icon: const Icon(Icons.expand_more), label: Text('Show ${math.min(left, _page)} more ($left left)')),
+          child: TextButton.icon(
+            onPressed: () => setState(() => _shown[section] = shown + _page),
+            icon: const Icon(Icons.expand_more),
+            label: Text('Show ${math.min(left, _page)} more ($left left)'),
+          ),
         ),
       );
     }
@@ -203,24 +241,38 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     ];
   }
 
-  void _show(TidyReport report) {
+  void _show(TidyReport report, {bool keepPart = false}) {
     if (!mounted) return;
     setState(() {
       _report = report;
       _shown.clear();
+      // Back to the list when the part is done.
+      final part = _part;
+      if (!keepPart || (part != null && (part == _flags ? report.flags.isEmpty : !report.fixes.any((f) => partOf(f) == part)))) _part = null;
       // The AI's guesses wait for a yes; what a rule found is ticked.
-      _picked
-        ..clear()
-        ..addAll([
-          for (final f in report.fixes)
-            if (!f.guess && f.type != TidyFix.renameType && f.type != TidyFix.rideType) f.key,
-        ]);
+      // After applying a part, the other parts keep their ticks.
+      final keys = {for (final f in report.fixes) f.key};
+      if (keepPart) {
+        _picked.retainAll(keys);
+      } else {
+        _picked
+          ..clear()
+          ..addAll([
+            for (final f in report.fixes)
+              if (!f.guess && f.type != TidyFix.renameType && f.type != TidyFix.rideType) f.key,
+          ]);
+      }
     });
   }
 
   Future<void> _loadFile() async {
     final messenger = ScaffoldMessenger.of(context);
-    final picked = await FilePicker.platform.pickFiles(dialogTitle: 'Choose a suggestions file', type: FileType.custom, allowedExtensions: ['json'], withData: true);
+    final picked = await FilePicker.platform.pickFiles(
+      dialogTitle: 'Choose a suggestions file',
+      type: FileType.custom,
+      allowedExtensions: ['json'],
+      withData: true,
+    );
     final file = picked?.files.singleOrNull;
     if (file == null) return;
     try {
@@ -236,13 +288,14 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
   Future<void> _apply() async {
     final report = _report;
     if (report == null) return;
+    final inPart = {for (final f in _inPart(report)) f.key};
     final fixes = [
       for (final f in report.fixes)
-        if (_picked.contains(f.key)) f,
+        if (_picked.contains(f.key) && inPart.contains(f.key)) f,
     ];
     final left = [
       for (final f in report.fixes)
-        if (!_picked.contains(f.key)) f,
+        if (!fixes.contains(f)) f,
     ];
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _progress = 'Applying…');
@@ -256,7 +309,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
       );
       if (mounted) invalidateDayLog(ref, DateTime.now());
       await _loadFlagged();
-      _show(TidyReport(fixes: left, flags: report.flags));
+      _show(TidyReport(fixes: left, flags: report.flags), keepPart: true);
       messenger.showSnackBar(SnackBar(content: Text('Tidied $applied ${applied == 1 ? 'entry' : 'entries'}')));
     } finally {
       await _keepAwake(false);
@@ -280,7 +333,16 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
             if (f.key != key) f,
         ],
       );
+      _leaveIfDone();
     });
+  }
+
+  /// Back to the list of parts when the open one has nothing left.
+  void _leaveIfDone() {
+    final r = _report, part = _part;
+    if (r == null || part == null) return;
+    final left = part == _flags ? r.flags.isNotEmpty : r.fixes.any((f) => partOf(f) == part);
+    if (!left) _part = null;
   }
 
   /// Goes through [fixes] one at a time, then drops the answered ones.
@@ -303,6 +365,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
         ],
         flags: r.flags,
       );
+      _leaveIfDone();
     });
   }
 
@@ -325,6 +388,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
         ],
         flags: r.flags,
       );
+      _leaveIfDone();
     });
   }
 
@@ -354,15 +418,15 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
 
   /// Each kind of fix: its icon and colour.
   static (IconData, DayTone) _look(String type) => switch (type) {
-        TidyFix.kindType => (Icons.cookie_outlined, DayTone.food),
-        TidyFix.splitType => (Icons.call_split, DayTone.food),
-        TidyFix.sideType => (Icons.rice_bowl_outlined, DayTone.food),
-        TidyFix.quantityType => (Icons.numbers, DayTone.food),
-        TidyFix.placeType => (Icons.storefront_outlined, DayTone.food),
-        TidyFix.rideType => (Icons.local_taxi_outlined, DayTone.ride),
-        TidyFix.renameType => (Icons.drive_file_rename_outline, DayTone.tag),
-        _ => (Icons.sell_outlined, DayTone.tag),
-      };
+    TidyFix.kindType => (Icons.cookie_outlined, DayTone.food),
+    TidyFix.splitType => (Icons.call_split, DayTone.food),
+    TidyFix.sideType => (Icons.rice_bowl_outlined, DayTone.food),
+    TidyFix.quantityType => (Icons.numbers, DayTone.food),
+    TidyFix.placeType => (Icons.storefront_outlined, DayTone.food),
+    TidyFix.rideType => (Icons.local_taxi_outlined, DayTone.ride),
+    TidyFix.renameType => (Icons.drive_file_rename_outline, DayTone.tag),
+    _ => (Icons.sell_outlined, DayTone.tag),
+  };
 
   /// A section's heading: icon, title with its count, a line under it, and
   /// an action on the right.
@@ -380,10 +444,17 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text.rich(
-                  TextSpan(text: title, children: [TextSpan(text: '  $count', style: uiText(14, FontWeight.w500, c.mutedForeground))]),
+                  TextSpan(
+                    text: title,
+                    children: [TextSpan(text: '  $count', style: uiText(14, FontWeight.w500, c.mutedForeground))],
+                  ),
                   style: uiText(15, FontWeight.w700, c.foreground),
                 ),
-                if (note != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(note, style: uiText(12, FontWeight.w400, c.mutedForeground))),
+                if (note != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(note, style: uiText(12, FontWeight.w400, c.mutedForeground)),
+                  ),
               ],
             ),
           ),
@@ -402,8 +473,14 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
       TextSpan(
         text: label.substring(0, at),
         children: [
-          TextSpan(text: ' → ', style: TextStyle(color: c.mutedForeground)),
-          TextSpan(text: label.substring(at + 3), style: TextStyle(color: ink, fontWeight: FontWeight.w600)),
+          TextSpan(
+            text: ' → ',
+            style: TextStyle(color: c.mutedForeground),
+          ),
+          TextSpan(
+            text: label.substring(at + 3),
+            style: TextStyle(color: ink, fontWeight: FontWeight.w600),
+          ),
         ],
       ),
       style: uiText(14, FontWeight.w500, c.foreground),
@@ -418,86 +495,101 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     final busy = _progress != null;
     final date = DateFormat.yMMMd();
     final small = uiText(12, FontWeight.w400, c.mutedForeground);
-    final rows = <Widget>[
-      const HowTidyWorks(),
-      const SizedBox(height: 12),
-      UiCard(
-        title: 'Check entries from',
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final (r, label) in [(_Range.lastMonth, 'Last month'), (_Range.thisMonth, 'This month'), (_Range.threeMonths, 'Last 3 months'), (_Range.all, 'All time')])
-                UiChoice(
-                  label: label,
-                  selected: _range == r,
-                  tint: DayTone.tag.tint(context),
-                  ink: DayTone.tag.ink(context),
-                  onSelected: (_) {
-                    if (busy) return;
-                    setState(() {
-                      _setRange(r);
-                      _report = null;
-                    });
-                  },
-                ),
-              UiChoice(
-                label: _range == _Range.custom ? '${date.format(_start)} – ${date.format(_end)}' : 'Pick dates…',
-                selected: _range == _Range.custom,
-                tint: DayTone.tag.tint(context),
-                ink: DayTone.tag.ink(context),
-                avatar: const Icon(Icons.date_range, size: 16),
-                onSelected: (_) => busy ? null : _pickRange(),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            secondary: UiIconTile(Icons.auto_awesome_outlined, color: DayTone.body.ink(context), tint: DayTone.body.tint(context), size: 32),
-            title: Text('Ask my AI too', style: uiText(14, FontWeight.w600, c.foreground)),
-            subtitle: Text(
-              ai == null ? 'Set up the AI assistant in Me > Connections to find snacks, two foods in one name and brands' : 'Finds snacks, two foods in one name and brands. Sends only the foods’ names',
-              style: small,
-            ),
-            value: _askAi && ai != null,
-            onChanged: ai == null || busy ? null : (v) => setState(() => _askAi = v),
-          ),
-          const SizedBox(height: 8),
-          FilledButton.icon(
-            onPressed: busy ? null : _check,
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-            icon: const Icon(Icons.search),
-            label: const Text('Check'),
-          ),
-          if (_progress case final p?) ...[
+    // In a part, only that part: the dates and the check wait on the list.
+    final rows = _part != null && report != null
+        ? <Widget>[]
+        : <Widget>[
+            const HowTidyWorks(),
             const SizedBox(height: 12),
-            Row(
+            UiCard(
+              title: 'Check entries from',
               children: [
-                const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                const SizedBox(width: 10),
-                Expanded(child: Text(p, style: uiText(13, FontWeight.w400, c.foreground))),
-                if (_log.isNotEmpty) TextButton(onPressed: _stop ? null : () => setState(() => _stop = true), child: Text(_stop ? 'Stopping…' : 'Stop')),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final (r, label) in [
+                      (_Range.lastMonth, 'Last month'),
+                      (_Range.thisMonth, 'This month'),
+                      (_Range.threeMonths, 'Last 3 months'),
+                      (_Range.all, 'All time'),
+                    ])
+                      UiChoice(
+                        label: label,
+                        selected: _range == r,
+                        tint: DayTone.tag.tint(context),
+                        ink: DayTone.tag.ink(context),
+                        onSelected: (_) {
+                          if (busy) return;
+                          setState(() {
+                            _setRange(r);
+                            _report = null;
+                          });
+                        },
+                      ),
+                    UiChoice(
+                      label: _range == _Range.custom ? '${date.format(_start)} – ${date.format(_end)}' : 'Pick dates…',
+                      selected: _range == _Range.custom,
+                      tint: DayTone.tag.tint(context),
+                      ink: DayTone.tag.ink(context),
+                      avatar: const Icon(Icons.date_range, size: 16),
+                      onSelected: (_) => busy ? null : _pickRange(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  secondary: UiIconTile(Icons.auto_awesome_outlined, color: DayTone.body.ink(context), tint: DayTone.body.tint(context), size: 32),
+                  title: Text('Ask my AI too', style: uiText(14, FontWeight.w600, c.foreground)),
+                  subtitle: Text(
+                    ai == null
+                        ? 'Set up the AI assistant in Me > Connections to find snacks, two foods in one name and brands'
+                        : 'Finds snacks, two foods in one name and brands. Sends only the foods’ names',
+                    style: small,
+                  ),
+                  value: _askAi && ai != null,
+                  onChanged: ai == null || busy ? null : (v) => setState(() => _askAi = v),
+                ),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: busy ? null : _check,
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                  icon: const Icon(Icons.search),
+                  label: const Text('Check'),
+                ),
+                if (_progress case final p?) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(p, style: uiText(13, FontWeight.w400, c.foreground))),
+                      if (_log.isNotEmpty) TextButton(onPressed: _stop ? null : () => setState(() => _stop = true), child: Text(_stop ? 'Stopping…' : 'Stop')),
+                    ],
+                  ),
+                ],
+                if (_log.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Text('AI log', style: uiText(13, FontWeight.w600, c.foreground)),
+                      const Spacer(),
+                      TextButton(onPressed: () => setState(() => _showLog = !_showLog), child: Text(_showLog ? 'Hide' : 'Show')),
+                    ],
+                  ),
+                  if (_showLog) _LogView(lines: _log),
+                ],
               ],
             ),
-          ],
-          if (_log.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Text('AI log', style: uiText(13, FontWeight.w600, c.foreground)),
-                const Spacer(),
-                TextButton(onPressed: () => setState(() => _showLog = !_showLog), child: Text(_showLog ? 'Hide' : 'Show')),
-              ],
-            ),
-            if (_showLog) _LogView(lines: _log),
-          ],
-        ],
-      ),
-    ];
+          ];
     final items = <Widget>[];
-    void panel(List<Widget> children) => items.add(Padding(padding: const EdgeInsets.only(top: 12), child: UiCard(children: children)));
+    void panel(List<Widget> children) => items.add(
+      Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: UiCard(children: children),
+      ),
+    );
     if (_flagged.isNotEmpty) {
       final children = <Widget>[_heading(Icons.flag_outlined, DayTone.gift, 'Flagged by you', _flagged.length)];
       _paged(
@@ -519,6 +611,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
       panel(children);
     }
     if (report != null) {
+      final part = _part;
       if (report.isEmpty) {
         items.add(
           Padding(
@@ -532,57 +625,105 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
             ),
           ),
         );
-      }
-      if (report.fixes.isNotEmpty || report.flags.isNotEmpty) {
+      } else if (part == null) {
+        // Each part with its count; open one to work through it alone.
         final n = report.fixes.length;
         items.add(
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 18, 4, 0),
             child: Text(
-              [
-                if (n > 0) '$n ${n == 1 ? 'suggestion' : 'suggestions'}',
-                if (report.flags.isNotEmpty) '${report.flags.length} worth a look',
-              ].join(' · '),
+              '${[if (n > 0) '$n ${n == 1 ? 'suggestion' : 'suggestions'}', if (report.flags.isNotEmpty) '${report.flags.length} worth a look'].join(' · ')}. Open a part to go through it on its own.',
               style: uiText(13, FontWeight.w500, c.mutedForeground),
             ),
           ),
         );
-      }
-      if (report.fixes.isNotEmpty) {
-        final ordered = [for (final t in TidyFix.types) ...report.fixes.where((f) => f.type == t)];
+        final tiles = <Widget>[];
+        for (final key in _parts) {
+          final fixes = [
+            for (final f in report.fixes)
+              if (partOf(f) == key) f,
+          ];
+          final count = key == _flags ? report.flags.length : fixes.length;
+          if (count == 0) continue;
+          final ticked = fixes.where((f) => _picked.contains(f.key)).length;
+          final guesses = fixes.where((f) => f.guess || f.typo || f.type == TidyFix.renameType || f.type == TidyFix.rideType).length;
+          final (icon, tone) = key == _flags ? (Icons.visibility_outlined, DayTone.learn) : _look(key == _typos ? TidyFix.renameType : key);
+          tiles.add(
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: UiIconTile(icon, color: tone.ink(context), tint: tone.tint(context), size: 36),
+              title: Text(_title(key), style: uiText(15, FontWeight.w600, c.foreground)),
+              subtitle: Text(
+                key == _flags
+                    ? 'To check by hand'
+                    : [if (ticked > 0) '$ticked ticked', if (guesses > 0 && ticked < count) '${count - ticked} to decide'].join(' · '),
+                style: small,
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  UiBadge('$count', color: tone.ink(context)),
+                  const SizedBox(width: 4),
+                  Icon(Icons.chevron_right, color: c.mutedForeground),
+                ],
+              ),
+              onTap: busy ? null : () => setState(() => _part = key),
+            ),
+          );
+        }
+        panel(tiles);
+        if (report.fixes.isNotEmpty) {
+          items.add(
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: OutlinedButton.icon(
+                onPressed: busy ? null : () => _review([for (final t in _parts) ...report.fixes.where((f) => partOf(f) == t)]),
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+                icon: const Icon(Icons.style_outlined),
+                label: Text('Or review all ${report.fixes.length} one by one'),
+              ),
+            ),
+          );
+        }
+      } else {
         items.add(
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: FilledButton.icon(
-              onPressed: busy ? null : () => _review(ordered),
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-              icon: const Icon(Icons.style_outlined),
-              label: Text('Review one by one (${report.fixes.length})'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: busy ? null : () => setState(() => _part = null),
+              icon: const Icon(Icons.arrow_back, size: 18),
+              label: const Text('All parts'),
             ),
           ),
         );
-        items.add(Padding(
-          padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-          child: Text('Or tick the ones that are right below, and apply them together.', style: small, textAlign: TextAlign.center),
-        ));
+        final fixes = _inPart(report);
+        if (part != _flags && fixes.length > 1) {
+          items.add(
+            FilledButton.icon(
+              onPressed: busy ? null : () => _review(fixes),
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              icon: const Icon(Icons.style_outlined),
+              label: Text('Review one by one (${fixes.length})'),
+            ),
+          );
+        }
       }
-      for (final type in TidyFix.types) {
-        final group = [
-          for (final f in report.fixes)
-            if (f.type == type) f,
-        ];
-        if (group.isEmpty) continue;
+      if (part != null && part != _flags) {
+        final type = part;
+        final group = _inPart(report);
         final all = group.every((f) => _picked.contains(f.key));
         final guesses = group.where((f) => f.guess).length;
-        final (icon, tone) = _look(type);
+        final (icon, tone) = _look(type == _typos ? TidyFix.renameType : type);
         final children = <Widget>[
           _heading(
             icon,
             tone,
-            TidyFix.titles[type] ?? type,
+            _title(type),
             group.length,
-            note: type == TidyFix.renameType
-                ? 'Word order or one letter can change the food: tick the ones that are the same'
+            note: type == _typos
+                ? 'A letter or two apart, so maybe a typo, maybe another food: tick the typos'
+                : type == TidyFix.renameType
+                ? 'Word order can change the food (egg fried rice, fried egg rice): tick the ones that are the same'
                 : guesses == 0
                 ? null
                 : guesses == group.length
@@ -626,8 +767,10 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
         );
         panel(children);
       }
-      if (report.flags.isNotEmpty) {
-        final children = <Widget>[_heading(Icons.visibility_outlined, DayTone.learn, 'Worth a look', report.flags.length, note: 'Nothing to change for sure; open one to check it')];
+      if (part == _flags && report.flags.isNotEmpty) {
+        final children = <Widget>[
+          _heading(Icons.visibility_outlined, DayTone.learn, 'Worth a look', report.flags.length, note: 'Nothing to change for sure; open one to check it'),
+        ];
         _paged(
           'flags',
           report.flags,
@@ -647,49 +790,59 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
         panel(children);
       }
     }
-    final picked = report == null ? 0 : report.fixes.where((f) => _picked.contains(f.key)).length;
-    return Scaffold(
-      backgroundColor: c.background,
-      appBar: AppBar(
+    final picked = report == null || _part == null ? 0 : _inPart(report).where((f) => _picked.contains(f.key)).length;
+    // Back from a part goes to the list of parts, not out of Tidy up.
+    return PopScope(
+      canPop: _part == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !busy) setState(() => _part = null);
+      },
+      child: Scaffold(
         backgroundColor: c.background,
-        scrolledUnderElevation: 0,
-        title: Text(widget.title ?? 'Tidy up', style: uiText(18, FontWeight.w700, c.foreground)),
-        actions: [
-          PopupMenuButton<void>(
-            enabled: !busy,
-            itemBuilder: (_) => [
-              PopupMenuItem(onTap: _loadFile, child: const Text('Load suggestions from a file')),
-              PopupMenuItem(
-                onTap: () async {
-                  final messenger = ScaffoldMessenger.of(context);
-                  await TidyService.forgetAnswers();
-                  messenger.showSnackBar(const SnackBar(content: Text('The next check asks the AI about every food again')));
-                },
-                child: const Text('Ask the AI about every food again'),
-              ),
-            ],
-          ),
-        ],
-      ),
-      body: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        itemCount: rows.length + items.length,
-        itemBuilder: (context, i) => i < rows.length ? rows[i] : items[i - rows.length],
-      ),
-      bottomNavigationBar: picked == 0
-          ? null
-          : SafeArea(
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                decoration: BoxDecoration(color: c.card, border: Border(top: BorderSide(color: c.border))),
-                child: FilledButton.icon(
-                  onPressed: busy ? null : _apply,
-                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                  icon: const Icon(Icons.check),
-                  label: Text('Apply $picked'),
+        appBar: AppBar(
+          backgroundColor: c.background,
+          scrolledUnderElevation: 0,
+          title: Text(_part == null ? widget.title ?? 'Tidy up' : _title(_part!), style: uiText(18, FontWeight.w700, c.foreground)),
+          actions: [
+            PopupMenuButton<void>(
+              enabled: !busy,
+              itemBuilder: (_) => [
+                PopupMenuItem(onTap: _loadFile, child: const Text('Load suggestions from a file')),
+                PopupMenuItem(
+                  onTap: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    await TidyService.forgetAnswers();
+                    messenger.showSnackBar(const SnackBar(content: Text('The next check asks the AI about every food again')));
+                  },
+                  child: const Text('Ask the AI about every food again'),
+                ),
+              ],
+            ),
+          ],
+        ),
+        body: ListView.builder(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          itemCount: rows.length + items.length,
+          itemBuilder: (context, i) => i < rows.length ? rows[i] : items[i - rows.length],
+        ),
+        bottomNavigationBar: picked == 0
+            ? null
+            : SafeArea(
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                  decoration: BoxDecoration(
+                    color: c.card,
+                    border: Border(top: BorderSide(color: c.border)),
+                  ),
+                  child: FilledButton.icon(
+                    onPressed: busy ? null : _apply,
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                    icon: const Icon(Icons.check),
+                    label: Text('Apply $picked'),
+                  ),
                 ),
               ),
-            ),
+      ),
     );
   }
 }
@@ -722,4 +875,3 @@ class _LogView extends StatelessWidget {
     );
   }
 }
-
