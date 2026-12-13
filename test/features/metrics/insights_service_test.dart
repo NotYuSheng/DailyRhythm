@@ -6,6 +6,8 @@ import 'package:daily_rhythm/features/profile/domain/profile.dart';
 import 'package:daily_rhythm/features/sleep/data/models/sleep_entry.dart';
 import 'package:daily_rhythm/shared/models/mood_entry.dart';
 import 'package:daily_rhythm/shared/services/database/repositories/checkin_repository.dart';
+import 'package:daily_rhythm/features/tags/data/models/tag.dart';
+import 'package:daily_rhythm/shared/models/activity_entry.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/test_database.dart';
@@ -87,5 +89,33 @@ void main() {
     final money = await service.money(range, sleepRange: range7to9);
     expect(money.habits.first.name, 'Laksa');
     expect(money.priceUps.single, (name: 'Laksa', was: 5.0, now: 6.0));
+  });
+
+  test('symptoms: days, the period before, and what goes with them; activities not done for a while', () async {
+    final db = await openTestDatabase();
+    final tags = {for (final t in await db.getAllTags()) t.name: t};
+    final headache = tags.values.firstWhere((t) => t.knownKind == TagKind.symptom);
+    final draw = tags['Draw']!;
+    // November: a headache the day after each beer (every 4th day); one in October.
+    for (var d = 1; d <= 30; d++) {
+      final day = DateTime(2026, 11, d);
+      await db.saveSleepEntry(SleepEntry(date: day, wakeUpTime: day.add(const Duration(hours: 7)), sleepTime: day.add(const Duration(hours: 23))));
+      if (d % 4 == 0) await db.createMealEntry(MealEntry(date: day, time: day.add(const Duration(hours: 21)), name: 'Tiger Beer', kind: MealKind.drink, alcohol: true));
+      if (d % 4 == 1 && d > 1) await db.createActivityEntry(ActivityEntry(date: day, timestamp: day, tagId: headache.id!));
+    }
+    await db.createActivityEntry(ActivityEntry(date: DateTime(2026, 10, 9), timestamp: DateTime(2026, 10, 9), tagId: headache.id!));
+    final range = DateRange(start: DateTime(2026, 11, 1), end: DateTime(2026, 11, 30), label: 'November 2026');
+    final h = await InsightsService(db).health(range, sleepRange: range7to9, before: DateRange.month(DateTime(2026, 10, 1)));
+    expect((h.symptoms.single.name, h.symptoms.single.days.length, h.symptoms.single.before), (headache.name, 7, 1));
+    final alcohol = h.links.firstWhere((a) => a.label == 'After alcohol the evening before');
+    expect((alcohol.withAverage, alcohol.withoutAverage), (100.0, 0.0));
+
+    // Draw every 3 days in September, then nothing.
+    for (var d = 1; d <= 28; d += 3) {
+      await db.createActivityEntry(ActivityEntry(date: DateTime(2026, 9, d), timestamp: DateTime(2026, 9, d), tagId: draw.id!));
+    }
+    final since = await InsightsService(db).sinceLast(today: DateTime(2026, 12, 13));
+    final d = since.singleWhere((s) => s.name == 'Draw');
+    expect((d.days, d.usualGap, d.uses), (DateTime(2026, 12, 13).difference(DateTime(2026, 9, 28)).inDays, 3.0, 10));
   });
 }

@@ -1,8 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:forui/forui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/services/database/database_provider.dart';
 import '../../../../shared/services/database/database_service.dart';
+import '../../../../shared/utils/date_utils.dart';
+import '../../../../shared/widgets/ui/ui.dart';
 import '../../../garden/data/garden_providers.dart';
 import '../../../garden/presentation/garden_style.dart';
 import '../tag_icons.dart';
@@ -19,7 +22,7 @@ const tagKinds = [
 /// Refreshes everything that shows tags after one changes. Takes the
 /// container, read before any await, so it works after a sheet closes.
 void invalidateTags(ProviderContainer container) {
-  for (final provider in [allTagsProvider, allTagCategoriesProvider, tagUseCountsProvider]) {
+  for (final provider in [allTagsProvider, allTagCategoriesProvider, tagUseCountsProvider, tagLastUsedProvider]) {
     container.invalidate(provider);
   }
   container.invalidate(tagsByCategoryProvider);
@@ -37,24 +40,35 @@ String kindOf(Tag tag) => tag.knownKind;
 int _byOrder(int? a, int? b, String nameA, String nameB) =>
     a != b ? (a ?? 1 << 30).compareTo(b ?? 1 << 30) : nameA.toLowerCase().compareTo(nameB.toLowerCase());
 
-/// Tags grouped by kind, as pills. Tap one to rename it, change its kind
-/// or group, merge it into another, or delete it.
+/// "today", "yesterday", "5 days ago", "3 months ago".
+String sinceText(DateTime day, DateTime today) {
+  final days = dayOf(today).difference(dayOf(day)).inDays;
+  if (days <= 0) return 'today';
+  if (days == 1) return 'yesterday';
+  if (days < 14) return '$days days ago';
+  if (days < 60) return '${(days / 7).round()} weeks ago';
+  if (days < 730) return '${(days / 30.4).round()} months ago';
+  return '${(days / 365.25).round()} years ago';
+}
+
+/// Tags by kind, then group: each with how often and when it was last
+/// used. Tap one to rename it, change its kind or group, merge it into
+/// another, or delete it.
 class TagsScreen extends ConsumerWidget {
   const TagsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = GardenColors.of(context);
+    final c = context.theme.colors;
     final tags = ref.watch(allTagsProvider);
     final uses = ref.watch(tagUseCountsProvider).value ?? const <int, int>{};
+    final last = ref.watch(tagLastUsedProvider).value ?? const <int, DateTime>{};
 
     return Scaffold(
-      backgroundColor: colors.ground,
-      appBar: AppBar(title: const Text('Tags'), backgroundColor: colors.ground),
+      backgroundColor: c.background,
+      appBar: AppBar(backgroundColor: c.background, scrolledUnderElevation: 0, title: Text('Tags', style: uiText(18, FontWeight.w700, c.foreground))),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => showTagSheet(context),
-        backgroundColor: colors.accent,
-        foregroundColor: colors.onAccent,
         icon: const Icon(Icons.add),
         label: const Text('New tag'),
       ),
@@ -62,18 +76,15 @@ class TagsScreen extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Couldn’t load tags: $e')),
         data: (list) => ListView(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
           children: [
-            Text(
-              'Tap a tag to rename it, change its kind, group or icon, merge it or delete it. Tap a group’s name to rename, move or delete it.',
-              style: nunito(14, FontWeight.w600, colors.muted),
-            ),
+            Text('Tap a tag to rename it, change its kind, group or icon, merge it or delete it. A group’s … button renames, moves or deletes it.', style: uiText(13, FontWeight.w400, c.mutedForeground)),
             for (final (kind, title, subtitle) in tagKinds) ...[
               const SizedBox(height: 20),
-              Semantics(header: true, child: Text(title, style: nunito(20, FontWeight.w900, colors.ink))),
-              Text(subtitle, style: nunito(13, FontWeight.w600, colors.muted)),
+              Semantics(header: true, child: Text(title, style: uiText(20, FontWeight.w700, c.foreground))),
+              Text(subtitle, style: uiText(13, FontWeight.w400, c.mutedForeground)),
               const SizedBox(height: 8),
-              _KindCard(tags: [for (final t in list) if (kindOf(t) == kind) t], kind: kind, uses: uses, colors: colors),
+              _KindCards(tags: [for (final t in list) if (kindOf(t) == kind) t], kind: kind, uses: uses, last: last),
             ],
           ],
         ),
@@ -82,67 +93,58 @@ class TagsScreen extends ConsumerWidget {
   }
 }
 
-class _KindCard extends ConsumerWidget {
-  const _KindCard({required this.tags, required this.kind, required this.uses, required this.colors});
+class _KindCards extends ConsumerWidget {
+  const _KindCards({required this.tags, required this.kind, required this.uses, required this.last});
 
   final List<Tag> tags;
   final String kind;
   final Map<int, int> uses;
-  final GardenColors colors;
+  final Map<int, DateTime> last;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.theme.colors;
     final byCategory = <String, List<Tag>>{};
     for (final t in tags) {
       byCategory.putIfAbsent(t.category, () => []).add(t);
     }
     final order = {for (final c in ref.watch(allTagCategoriesProvider).value ?? const <TagCategory>[]) c.name: c.sortOrder};
     final categories = byCategory.keys.toList()..sort((a, b) => _byOrder(order[a], order[b], a, b));
-    // Group headings always show, so every group can be managed.
-    const showGroups = true;
+    final tone = kind == TagKind.symptom ? DayTone.body : DayTone.tag;
+    final today = DateTime.now();
+    if (tags.isEmpty) return UiPanel(child: Text('None yet', style: uiText(14, FontWeight.w400, c.mutedForeground)));
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-      decoration: BoxDecoration(color: colors.card, borderRadius: BorderRadius.circular(26)),
-      child: tags.isEmpty
-          ? Text('None yet', style: nunito(14, FontWeight.w600, colors.muted))
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final (i, category) in categories.indexed) ...[
-                  if (showGroups) ...[
-                    if (i > 0) const SizedBox(height: 12),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () => _groupMenu(context, ref, category, categories),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 32),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(category, style: nunito(13, FontWeight.w800, colors.leaf)),
-                            const SizedBox(width: 4),
-                            Icon(Icons.more_horiz, size: 16, color: colors.leaf, semanticLabel: 'Group options'),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                  ],
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
+    return Column(
+      children: [
+        for (final category in categories) ...[
+          UiPanel(
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
                     children: [
-                      for (final tag in byCategory[category]!..sort((a, b) => _byOrder(a.sortOrder, b.sortOrder, a.name, b.name)))
-                        _TagPill(tag: tag, uses: uses[tag.id] ?? 0, colors: colors),
+                      Expanded(child: Text(category, style: uiText(15, FontWeight.w700, c.foreground))),
+                      Text('${byCategory[category]!.length}', style: uiText(13, FontWeight.w500, c.mutedForeground)),
+                      IconButton(
+                        icon: const Icon(Icons.more_horiz),
+                        tooltip: 'Group options',
+                        onPressed: () => _groupMenu(context, ref, category, categories),
+                      ),
                     ],
                   ),
+                  for (final tag in byCategory[category]!..sort((a, b) => _byOrder(a.sortOrder, b.sortOrder, a.name, b.name)))
+                    _TagRow(tag: tag, uses: uses[tag.id] ?? 0, last: last[tag.id], today: today, tone: tone),
                 ],
-              ],
+              ),
             ),
+          ),
+          const SizedBox(height: 12),
+        ],
+      ],
     );
   }
-
   /// A group's options: rename, move up or down, or delete (its tags move
   /// to the default group).
   Future<void> _groupMenu(BuildContext context, WidgetRef ref, String group, List<String> shown) async {
@@ -159,7 +161,7 @@ class _KindCard extends ConsumerWidget {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-              child: Text(group, style: nunito(20, FontWeight.w900, colors.ink)),
+              child: Text(group, style: uiText(18, FontWeight.w700, context.theme.colors.foreground)),
             ),
             ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Rename group'), onTap: () => Navigator.pop(context, 'rename')),
             ListTile(
@@ -215,44 +217,31 @@ class _KindCard extends ConsumerWidget {
   }
 }
 
-class _TagPill extends StatelessWidget {
-  const _TagPill({required this.tag, required this.uses, required this.colors});
+class _TagRow extends StatelessWidget {
+  const _TagRow({required this.tag, required this.uses, required this.last, required this.today, required this.tone});
 
   final Tag tag;
   final int uses;
-  final GardenColors colors;
+  final DateTime? last;
+  final DateTime today;
+  final DayTone tone;
 
   @override
   Widget build(BuildContext context) {
+    final c = context.theme.colors;
+    final used = uses == 0 ? 'Not used yet' : 'Used $uses ${uses == 1 ? 'time' : 'times'}${last == null ? '' : ', last ${sinceText(last!, today)}'}';
     return Semantics(
       button: true,
-      label: '${tag.name}, used $uses ${uses == 1 ? 'time' : 'times'}',
+      label: '${tag.name}, $used',
       excludeSemantics: true,
-      child: Material(
-        color: colors.ground,
-        shape: const StadiumBorder(),
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: () => showTagSheet(context, tag: tag),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(tagIcon(tag), size: 18, color: colors.leaf),
-                  const SizedBox(width: 6),
-                  Text(tag.name, style: nunito(14, FontWeight.w800, colors.ink)),
-                  if (uses > 0) ...[
-                    const SizedBox(width: 6),
-                    Text('$uses', style: nunito(12, FontWeight.w700, colors.muted)),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        leading: UiIconTile(tagIcon(tag), color: tone.ink(context), tint: tone.tint(context), size: 34),
+        title: Text(tag.name, style: uiText(14, FontWeight.w600, c.foreground)),
+        subtitle: Text(used, style: uiText(12, FontWeight.w400, c.mutedForeground)),
+        trailing: Icon(Icons.chevron_right, color: c.mutedForeground),
+        onTap: () => showTagSheet(context, tag: tag),
       ),
     );
   }

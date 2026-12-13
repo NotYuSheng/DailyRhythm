@@ -197,7 +197,7 @@ void main() {
     expect(find.widgetWithText(ChoiceChip, 'Spending'), findsNothing);
     await openArea(tester, 'Money');
     expect(find.widgetWithText(ChoiceChip, 'Calories'), findsNothing);
-    expect(find.widgetWithText(ChoiceChip, 'Health'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, 'Health'), findsOneWidget, reason: 'only the Health tab');
   });
 
   testWidgets('every moment of the period is a tap away, each opening its day', (tester) async {

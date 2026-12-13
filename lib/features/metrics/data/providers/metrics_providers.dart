@@ -81,6 +81,14 @@ final moneyInsightsProvider = FutureProvider.autoDispose.family<MoneyInsights, D
   (ref, range) async => InsightsService(ref.watch(databaseProvider)).money(range, sleepRange: await _sleepRange(ref)),
 );
 
+/// Symptoms, what goes with them, and the watch's heart numbers.
+final healthInsightsProvider = FutureProvider.autoDispose.family<HealthInsights, DateRange>(
+  (ref, range) async => InsightsService(ref.watch(databaseProvider)).health(range, sleepRange: await _sleepRange(ref), before: previousPeriod(range)),
+);
+
+/// Activities not done for a while.
+final sinceLastProvider = FutureProvider.autoDispose<List<SinceLast>>((ref) => InsightsService(ref.watch(databaseProvider)).sinceLast());
+
 final firstLoggedDayProvider = FutureProvider.autoDispose<DateTime?>((ref) {
   return ref.watch(databaseProvider).firstLoggedDay();
 });
@@ -119,6 +127,8 @@ void invalidateMetrics(WidgetRef ref) {
     moveInsightsProvider,
     foodInsightsProvider,
     moneyInsightsProvider,
+    healthInsightsProvider,
+    sinceLastProvider,
     periodOverviewProvider,
     weightsProvider,
     weeklyGuideProvider,
