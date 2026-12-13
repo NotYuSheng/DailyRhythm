@@ -232,12 +232,14 @@ void main() {
     expect((await db.getMoodEntryByDate(today))?.moodLevel, 4);
     await tester.scrollUntilVisible(find.text('Activities'), 200, scrollable: scrollable);
     await tapVisible(tester, find.text('Activities'));
-    await tester.tap(find.widgetWithText(FilterChip, 'Work'));
+    await tapVisible(tester, find.widgetWithText(ChoiceChip, 'Work'));
     await tester.pumpAndSettle();
-    expect(tester.widget<FilterChip>(find.widgetWithText(FilterChip, 'Work')).selected, isTrue);
+    expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Work')).selected, isTrue);
     expect(await db.getActivityEntriesByDate(today), isEmpty, reason: 'nothing is saved before Save');
-    await tester.tap(find.widgetWithText(FilterChip, 'Work'));
-    await tester.tap(find.widgetWithText(FilterChip, 'Social Event'));
+    await tapVisible(tester, find.widgetWithText(ChoiceChip, 'Work'));
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Social Event', skipOffstage: false));
+    await tester.pumpAndSettle();
+    await tapVisible(tester, find.widgetWithText(ChoiceChip, 'Social Event'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
@@ -281,7 +283,7 @@ void main() {
     await tester.scrollUntilVisible(find.text('Activities'), 200, scrollable: scrollable);
     await tapVisible(tester, find.text('Activities'));
     expect(find.text('Chores'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilterChip, 'Change Bedsheets'));
+    await tapVisible(tester, find.widgetWithText(ChoiceChip, 'Change Bedsheets'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
@@ -311,7 +313,7 @@ void main() {
     final scrollable = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(find.text('Activities'), 200, scrollable: scrollable);
     await tapVisible(tester, find.text('Activities'));
-    await tester.tap(find.widgetWithText(FilterChip, 'Work'));
+    await tapVisible(tester, find.widgetWithText(ChoiceChip, 'Work'));
     await tester.pumpAndSettle();
     await tester.pageBack();
     await tester.pumpAndSettle();

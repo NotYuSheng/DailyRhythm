@@ -58,19 +58,29 @@ void main() {
     expect((await db.getAllTags()).singleWhere((t) => t.name == 'Pottery').emoji, 'tag');
   });
 
-  testWidgets('tags picked on many recent days come first and stand out', (tester) async {
+  testWidgets('tags picked on many recent days come first; usual ones for the weekday, not ticked, are asked about', (tester) async {
     final tags = {for (final t in await db.getAllTags()) t.name: t.id!};
     final today = dayOf(DateTime.now());
     for (var i = 1; i <= 20; i++) {
       final day = today.subtract(Duration(days: i));
       await db.createActivityEntry(ActivityEntry(date: day, timestamp: day, tagId: tags['Video Games']!));
     }
+    // Draw on the same weekday as today, each of the last 6 weeks.
+    for (var w = 1; w <= 6; w++) {
+      final day = today.subtract(Duration(days: 7 * w));
+      await db.createActivityEntry(ActivityEntry(date: day, timestamp: day, tagId: tags['Draw']!));
+    }
     await pump(tester, ActivitiesScreen(day: today));
-    FilterChip chip(String name) => tester.widget<FilterChip>(find.widgetWithText(FilterChip, name));
-    expect(chip('Video Games').backgroundColor, isNotNull, reason: 'used on 20 of the last 56 days');
-    expect(chip('Draw').backgroundColor, isNull);
-    final order = [for (final c in tester.widgetList<FilterChip>(find.byType(FilterChip))) ((c.label as Text).data)];
-    expect(order.indexOf('Video Games'), lessThan(order.indexOf('Watch Videos')), reason: 'first in its group');
+    final order = [for (final c in tester.widgetList<ChoiceChip>(find.byType(ChoiceChip))) ((c.label as Text).data)];
+    expect(order.indexOf('Video Games'), lessThan(order.indexOf('Watch Videos')), reason: 'used on 20 of the last 56 days: first in its group');
+
+    expect(find.textContaining('Draw isn’t ticked'), findsOneWidget);
+    expect(find.textContaining('Video Games'), findsOneWidget, reason: 'every day, but not on most of this weekday');
+    await tester.ensureVisible(find.text('Draw'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Draw'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('isn’t ticked'), findsNothing, reason: 'gone once it is');
   });
 
   test('a group can be deleted for one kind, and moved', () async {
