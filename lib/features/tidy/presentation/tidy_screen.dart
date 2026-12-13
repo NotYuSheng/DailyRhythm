@@ -21,6 +21,7 @@ import '../../meals/presentation/screens/add_meal_screen.dart';
 import '../data/tidy_service.dart';
 import '../../meals/data/models/meal_entry.dart';
 import '../domain/tidy_item.dart';
+import 'how_tidy_works.dart';
 import 'tidy_review_screen.dart';
 
 /// Looks over a range of entries for what's worth fixing: suggested fixes
@@ -418,6 +419,8 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     final date = DateFormat.yMMMd();
     final small = uiText(12, FontWeight.w400, c.mutedForeground);
     final rows = <Widget>[
+      const HowTidyWorks(),
+      const SizedBox(height: 12),
       UiCard(
         title: 'Check entries from',
         children: [
@@ -579,7 +582,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
             TidyFix.titles[type] ?? type,
             group.length,
             note: type == TidyFix.renameType
-                ? 'Word order can matter (egg fried rice, fried egg rice): tick the ones that are the same food'
+                ? 'Word order or one letter can change the food: tick the ones that are the same'
                 : guesses == 0
                 ? null
                 : guesses == group.length
@@ -605,7 +608,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
                 value: _picked.contains(f.key),
                 onChanged: busy ? null : (on) => setState(() => on! ? _picked.add(f.key) : _picked.remove(f.key)),
                 title: _change(f.label, tone.ink(context)),
-                subtitle: switch ([if (f.date != null) date.format(f.date!), if (f.guess) 'AI’s guess'].join(' · ')) {
+                subtitle: switch ([if (f.date != null) date.format(f.date!), if (f.guess) 'AI’s guess', if (f.typo) 'Maybe a typo'].join(' · ')) {
                   '' => null,
                   final line => Text(line, style: small),
                 },

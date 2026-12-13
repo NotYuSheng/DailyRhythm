@@ -1,3 +1,4 @@
+import 'package:daily_rhythm/features/tidy/presentation/how_tidy_works.dart';
 import 'package:daily_rhythm/features/meals/data/models/meal_entry.dart';
 import 'package:daily_rhythm/features/meals/presentation/screens/add_meal_screen.dart';
 import 'package:daily_rhythm/features/tidy/presentation/tidy_screen.dart';
@@ -18,7 +19,7 @@ Future<void> settle(WidgetTester tester) async {
 
 void main() {
   testWidgets('checks a range, ticks the fixes and applies them, at phone width', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
     final db = await openTestDatabase();
     addTearDown(closeTestDatabase);
     tester.view.physicalSize = const Size(360 * 3, 800 * 3);
@@ -42,7 +43,7 @@ void main() {
   });
 
   testWidgets('a food flagged from its edit screen waits in Tidy up until marked fixed', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
     final db = await openTestDatabase();
     addTearDown(closeTestDatabase);
     tester.view.physicalSize = const Size(360 * 3, 800 * 3);
@@ -78,7 +79,7 @@ void main() {
   });
 
   testWidgets('reviewing one by one: yes changes it at once, no hides it, and the list drops both', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
     final db = await openTestDatabase();
     addTearDown(closeTestDatabase);
     tester.view.physicalSize = const Size(360 * 3, 800 * 3);
@@ -119,7 +120,7 @@ void main() {
   });
 
   testWidgets('a long group shows a page at a time', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
     final db = await openTestDatabase();
     addTearDown(closeTestDatabase);
     tester.view.physicalSize = const Size(360 * 3, 800 * 3);
@@ -143,5 +144,20 @@ void main() {
     expect(more, findsNothing);
     await tester.scrollUntilVisible(find.text('Kopi 29 → a drink'), 300);
     expect(find.text('Apply 30'), findsOneWidget);
+  });
+
+  testWidgets('How it works is open the first time, folded after', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    Widget app() => MaterialApp(home: Scaffold(body: SingleChildScrollView(child: const HowTidyWorks())));
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(find.text('4. Apply'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(find.text('4. Apply'), findsNothing);
+    await tester.tap(find.text('How it works'));
+    await tester.pumpAndSettle();
+    expect(find.text('4. Apply'), findsOneWidget);
   });
 }

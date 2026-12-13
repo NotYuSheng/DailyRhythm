@@ -230,12 +230,69 @@ class TidyService {
       if (key.isEmpty) continue;
       (groups[key] ??= []).add((name, (r['n'] as num).toInt()));
     }
-    return [
+    final fixes = [
       for (final group in groups.values)
         if (group.length > 1)
           for (final (name, n) in group)
             if (inRange.contains(name) && name != _mostUsed(group)) TidyFix.rename(name: name, to: _mostUsed(group), count: n),
     ];
+
+    // Names a letter or two off another's: the less used one goes to the
+    // more used, when it's in range and not already going somewhere.
+    final renamed = {for (final f in fixes) f.name};
+    final keys = groups.keys.toList();
+    int used(String key) => groups[key]!.fold(0, (s, e) => s + e.$2);
+    for (final from in keys) {
+      // The most used of its near names, if it's used more (a tie goes to
+      // the first alphabetically, so only one of the two moves).
+      bool beats(String k, String than) => used(k) > used(than) || (used(k) == used(than) && k.compareTo(than) < 0);
+      String? to;
+      for (final other in keys) {
+        if (typoApart(from, other) && beats(other, to ?? from)) to = other;
+      }
+      if (to == null) continue;
+      final target = _mostUsed(groups[to]!);
+      for (final (name, n) in groups[from]!) {
+        if (inRange.contains(name) && !renamed.contains(name)) {
+          fixes.add(TidyFix.rename(name: name, to: target, count: n, typo: true));
+          renamed.add(name);
+        }
+      }
+    }
+    return fixes;
+  }
+
+  /// Whether two [sameFoodKey]s are one word apart by a letter or two: the
+  /// same words but one, which is 4 letters or longer and a letter off (two
+  /// from 8 letters), from the same first letter. "chiken rice" and
+  /// "chicken rice", not "kopi o" and "kopi c", "tang yuan" and "yuan
+  /// yang", nor "2 egg" and "3 egg".
+  static bool typoApart(String a, String b) {
+    final x = a.split(' '), y = b.split(' ');
+    if (x.length != y.length || a == b) return false;
+    final onlyX = [...x], onlyY = [...y];
+    for (final w in x) {
+      if (onlyY.remove(w)) onlyX.remove(w);
+    }
+    if (onlyX.length != 1 || onlyY.length != 1) return false;
+    final (p, q) = (onlyX.single, onlyY.single);
+    // A slip rarely hits the first letter: "ring" and "wing" are two foods.
+    if (p.length < 4 || q.length < 4 || p[0] != q[0] || RegExp(r'\d').hasMatch(p + q)) return false;
+    final d = _distance(p, q);
+    return d >= 1 && d <= (math.min(p.length, q.length) >= 8 ? 2 : 1);
+  }
+
+  /// Letters to add, drop, change or swap to make [a] into [b].
+  static int _distance(String a, String b) {
+    final d = List.generate(a.length + 1, (i) => List.generate(b.length + 1, (j) => i == 0 ? j : (j == 0 ? i : 0)));
+    for (var i = 1; i <= a.length; i++) {
+      for (var j = 1; j <= b.length; j++) {
+        final cost = a[i - 1] == b[j - 1] ? 0 : 1;
+        d[i][j] = math.min(math.min(d[i - 1][j] + 1, d[i][j - 1] + 1), d[i - 1][j - 1] + cost);
+        if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) d[i][j] = math.min(d[i][j], d[i - 2][j - 2] + 1);
+      }
+    }
+    return d[a.length][b.length];
   }
 
   /// The most used name, then the one in title case, then the first.
