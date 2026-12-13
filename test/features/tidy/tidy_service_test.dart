@@ -282,6 +282,28 @@ void main() {
     expect(TidyService.typoApart('chicken ring', 'chicken wing'), isFalse);
     expect(TidyService.typoApart('2 egg', '3 egg'), isFalse);
   });
+  test('the last apply can be undone, unless something changed since', () async {
+    final cab = await meal('Grab', hour: 23, price: 11);
+    final teh = await meal('Teh Peng', hour: 9);
+    final fixes = (await tidy.check(day, day)).fixes;
+    expect(await tidy.apply(fixes), fixes.length);
+    expect(await db.getMealEntry(cab), isNull, reason: 'the ride left the meals');
+    expect((await tidy.lastApply())!.changedSince, isFalse);
+
+    expect(await tidy.undo(), isTrue);
+    expect((await db.getMealEntry(cab))!.name, 'Grab');
+    expect((await db.getMealEntry(teh))!.kind, MealKind.meal);
+    expect(await SpendingRepository(db).inRange(day, day), isEmpty);
+    expect(await tidy.lastApply(), isNull, reason: 'only once');
+
+    // Logging after an apply would be lost, so undo is off.
+    await tidy.apply((await tidy.check(day, day)).fixes);
+    await meal('Laksa', hour: 13);
+    expect((await tidy.lastApply())!.changedSince, isTrue);
+    expect(await tidy.undo(), isFalse);
+    expect((await db.getMealEntry(teh))!.kind, MealKind.drink, reason: 'left as applied');
+  });
+
   test('a cab logged as a meal becomes a cab ride with its fare', () async {
     final cab = await meal('Cab', hour: 23, price: 11);
     await meal('Grab', hour: 8);

@@ -17,9 +17,18 @@ Future<void> settle(WidgetTester tester) async {
   }
 }
 
+/// Scrolls to Check and taps it.
+Future<void> tapCheck(WidgetTester tester) async {
+  await tester.ensureVisible(find.text('Check'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Check'));
+}
+
 /// Scrolls to the part [title] on the list of parts and opens it.
 Future<void> openPart(WidgetTester tester, String title) async {
   await tester.scrollUntilVisible(find.text(title), 200, scrollable: find.byType(Scrollable).first);
+  await tester.ensureVisible(find.text(title));
+  await tester.pumpAndSettle();
   await tester.tap(find.text(title));
   await tester.pumpAndSettle();
 }
@@ -38,7 +47,7 @@ void main() {
 
     await tester.pumpWidget(ProviderScope(child: MaterialApp(home: TidyScreen(start: day, end: day))));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Check'));
+    await tapCheck(tester);
     await settle(tester);
     await openPart(tester, 'Sides logged on their own');
     await tester.scrollUntilVisible(find.text('Fries → a side of McSpicy'), 200);
@@ -47,6 +56,7 @@ void main() {
     await settle(tester);
     final side = await tester.runAsync(() => db.getMealEntry(fries!));
     expect(side!.sideOf, burger);
+    await tester.scrollUntilVisible(find.text('Nothing to tidy. Nice.'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('Nothing to tidy. Nice.'), findsOneWidget);
   });
 
@@ -99,7 +109,7 @@ void main() {
 
     await tester.pumpWidget(ProviderScope(child: MaterialApp(home: TidyScreen(start: day, end: day))));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Check'));
+    await tapCheck(tester);
     await settle(tester);
     await tester.scrollUntilVisible(find.text('Or review all 2 one by one'), 200);
     await tester.tap(find.text('Or review all 2 one by one'));
@@ -140,7 +150,7 @@ void main() {
     }
     await tester.pumpWidget(ProviderScope(child: MaterialApp(home: TidyScreen(start: day, end: day))));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Check'));
+    await tapCheck(tester);
     await settle(tester);
     await openPart(tester, 'Snacks and drinks, not meals');
     expect(find.text('Check'), findsNothing, reason: 'a part shows only itself');
@@ -169,7 +179,7 @@ void main() {
 
     await tester.pumpWidget(ProviderScope(child: MaterialApp(home: TidyScreen(start: day, end: day))));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Check'));
+    await tapCheck(tester);
     await settle(tester);
     await tester.scrollUntilVisible(find.text('Quantities in the name'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('Snacks and drinks, not meals'), findsOneWidget);
@@ -205,5 +215,56 @@ void main() {
     await tester.tap(find.text('How it works'));
     await tester.pumpAndSettle();
     expect(find.text('4. Apply'), findsOneWidget);
+  });
+
+  testWidgets('look for only some parts; the check is picked up next time; one row a renamed food', (tester) async {
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    final db = await openTestDatabase();
+    addTearDown(closeTestDatabase);
+    tester.view.physicalSize = const Size(360 * 3, 800 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final day = DateTime(2026, 10, 14);
+    for (final (i, name) in ['Mee hoon kuey', 'Mee hoon kuey', 'Mee hoon kuey', 'Mee hoon kueh', 'Mee hoon kuek', 'Teh Peng', '2x Laksa'].indexed) {
+      await tester.runAsync(() => db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 10, 14, 8 + i), name: name)));
+    }
+    Widget app() => ProviderScope(key: UniqueKey(), child: const MaterialApp(home: TidyScreen()));
+
+    await tester.pumpWidget(app());
+    await settle(tester);
+    // Only typos and quantities.
+    await tester.tap(find.text('None'));
+    await tester.pumpAndSettle();
+    for (final chip in ['Typos', 'Quantities']) {
+      await tester.ensureVisible(find.text(chip));
+      await tester.tap(find.text(chip));
+      await tester.pumpAndSettle();
+    }
+    expect((await tester.runAsync(SharedPreferences.getInstance))!.getStringList('tidy_look_for'), unorderedEquals(['typo', 'quantity']));
+    await tester.pumpWidget(ProviderScope(key: UniqueKey(), child: MaterialApp(home: TidyScreen(start: day, end: day))));
+    await settle(tester);
+    await tapCheck(tester);
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('Typos in names'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Quantities in the name'), findsOneWidget);
+    expect(find.text('Snacks and drinks, not meals'), findsNothing, reason: 'not looked for');
+
+    await openPart(tester, 'Typos in names');
+    expect(find.text('Mee hoon kueh, Mee hoon kuek → Mee hoon kuey (2 entries)'), findsOneWidget);
+    await tester.tap(find.text('Mee hoon kueh, Mee hoon kuek → Mee hoon kuey (2 entries)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Apply 2'), findsOneWidget, reason: 'one tick for both names');
+
+    // Leave, come back: the check, the ticks and the open part are there.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pumpWidget(app());
+    await settle(tester);
+    expect(find.text('Apply 2'), findsOneWidget);
+    await tester.tap(find.text('All parts'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.textContaining('Picked up from your check'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.textContaining('Picked up from your check'), findsOneWidget);
   });
 }
