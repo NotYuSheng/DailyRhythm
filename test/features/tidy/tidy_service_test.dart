@@ -266,6 +266,22 @@ void main() {
     expect((await CatalogRepository(db).findFood('Can Coconut Juice'))?.name, 'Coconut Juice Can', reason: 'the old name finds it');
     expect([for (final f in (await tidy.check(day, day)).fixes) if (f.type == TidyFix.renameType) f], isEmpty);
   });
+  test('a name a letter or two off goes to the most used, marked as a maybe', () async {
+    for (final (name, n) in [('Mee hoon kuey', 3), ('Mee hoon kueh', 1), ('Mee hoon kuek', 1), ('Brocolli', 1), ('Broccoli', 2), ('Tang yuan', 2), ('Yuan yang', 1), ('Kopi O', 2), ('Kopi C', 1)]) {
+      for (var i = 0; i < n; i++) {
+        await meal(name, hour: 8 + i);
+      }
+    }
+    final fixes = [for (final f in (await tidy.check(day, day)).fixes) if (f.type == TidyFix.renameType) f];
+    expect([for (final f in fixes) (f.label, f.typo)], unorderedEquals([
+      ('Mee hoon kueh → Mee hoon kuey (1 entry)', true),
+      ('Mee hoon kuek → Mee hoon kuey (1 entry)', true),
+      ('Brocolli → Broccoli (1 entry)', true),
+    ]), reason: 'not tang yuan and yuan yang, nor kopi O and C');
+    expect(TidyService.typoApart('chiken rice', 'chicken rice'), isTrue);
+    expect(TidyService.typoApart('chicken ring', 'chicken wing'), isFalse);
+    expect(TidyService.typoApart('2 egg', '3 egg'), isFalse);
+  });
   test('a cab logged as a meal becomes a cab ride with its fare', () async {
     final cab = await meal('Cab', hour: 23, price: 11);
     await meal('Grab', hour: 8);

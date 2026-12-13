@@ -25,6 +25,7 @@ const releaseNotes = [
       'Log your weight on Today. A Time appearance: light by day, dark by night.',
       'Tidy up: look over any dates for snacks, sides, brands, quantities in names and slips, with an offer each month.',
       'A meal logged as just the restaurant ("Din Tai Fung") can say so: it counts as a typical meal there and isn’t scored for health. Tidy up finds them.',
+      'Tidy up: How it works shows each step, and Same food, different names now catches typos (Brocolli, Mee hoon kueh), unticked for you to check.',
       'Sleep insights: your usual bedtime and wake window, how much later weekends run, the last 7 nights against your range, what goes with longer or shorter nights (alcohol, a late meal, caffeine from 2pm, evening exercise, a stressful day) and how the day after went.',
       'Mood: What goes with better days compares mood, energy, stress and focus with sleep, exercise, steps, food, alcohol, activities and each other.',
       'Exercise: your longest streak and break, runs with pace getting faster or slower, recovery from your watch after hard sessions, and what goes with exercising.',

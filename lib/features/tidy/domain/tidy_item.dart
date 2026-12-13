@@ -4,7 +4,7 @@ import '../../meals/domain/drinks.dart';
 /// was a snack, a name that was two foods, a side logged on its own, a
 /// quantity written in the name, a food's brand.
 class TidyFix {
-  const TidyFix._(this.type, {this.mealId, this.name, this.date, this.kind, this.parts = const [], this.mainId, this.mainName, this.brand, this.count, this.guess = false});
+  const TidyFix._(this.type, {this.mealId, this.name, this.date, this.kind, this.parts = const [], this.mainId, this.mainName, this.brand, this.count, this.guess = false, this.typo = false});
 
   /// Meal [mealId] ([name]) was a [kind].
   const TidyFix.kind({required int mealId, required String name, DateTime? date, required String kind})
@@ -28,8 +28,9 @@ class TidyFix {
 
   /// Every entry named [name] is the food [mainName], named in another
   /// order or spelling ("Egg Plain" and "Plain Egg"); [count] entries.
-  const TidyFix.rename({required String name, required String to, required int count})
-    : this._(renameType, name: name, mainName: to, count: count);
+  /// [typo]: the names differ by a letter or two, not only in order.
+  const TidyFix.rename({required String name, required String to, required int count, bool typo = false})
+    : this._(renameType, name: name, mainName: to, count: count, typo: typo);
 
   /// Meal [mealId] ([name]) was a cab ride, not food.
   const TidyFix.ride({required int mealId, required String name, DateTime? date}) : this._(rideType, mealId: mealId, name: name, date: date);
@@ -70,8 +71,12 @@ class TidyFix {
   /// likelier to be wrong, so not ticked until the user says yes.
   final bool guess;
 
+  /// A rename for a name a letter or two off another ("Chiken rice"):
+  /// maybe a typo, maybe another food, so not ticked.
+  final bool typo;
+
   /// The same suggestion, marked as the AI's.
-  TidyFix asGuess() => TidyFix._(type, mealId: mealId, name: name, date: date, kind: kind, parts: parts, mainId: mainId, mainName: mainName, brand: brand, count: count, guess: true);
+  TidyFix asGuess() => TidyFix._(type, mealId: mealId, name: name, date: date, kind: kind, parts: parts, mainId: mainId, mainName: mainName, brand: brand, count: count, guess: true, typo: typo);
 
   /// Identifies it, so a dismissed one isn't offered again.
   String get key => switch (type) {
