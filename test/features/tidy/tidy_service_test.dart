@@ -58,7 +58,13 @@ void main() {
   test('what a rule finds is not a guess; the AI’s and a file’s are', () async {
     final kopi = await meal('Teh Peng');
     expect((await tidy.check(day, day)).fixes.single.guess, isFalse);
-    final loaded = await tidy.load(jsonEncode({'fixes': [{'type': 'kind', 'meal': kopi, 'name': 'Teh Peng', 'kind': 'drink'}]}));
+    final loaded = await tidy.load(
+      jsonEncode({
+        'fixes': [
+          {'type': 'kind', 'meal': kopi, 'name': 'Teh Peng', 'kind': 'drink'},
+        ],
+      }),
+    );
     expect(loaded.single.guess, isTrue);
   });
 
@@ -71,7 +77,12 @@ void main() {
     await db.updateMealEntry((await db.getMealEntry(gone))!.copyWith(name: 'Something else'));
     final file = jsonEncode({
       'fixes': [
-        {'type': 'split', 'meal': chop, 'name': 'Chicken chop w coleslaw', 'parts': ['Chicken chop', 'Coleslaw']},
+        {
+          'type': 'split',
+          'meal': chop,
+          'name': 'Chicken chop w coleslaw',
+          'parts': ['Chicken chop', 'Coleslaw'],
+        },
         {'type': 'kind', 'meal': kopi, 'name': 'Kopi', 'kind': 'snack'},
         {'type': 'side', 'meal': wings, 'name': 'McWings', 'of': burger, 'ofName': 'McSpicy'},
         {'type': 'brand', 'name': 'McSpicy', 'brand': 'McDonald’s'},
@@ -96,21 +107,33 @@ void main() {
     expect(await CatalogRepository(db).findFood('Chicken chop w coleslaw'), isNull, reason: 'the old food goes');
   });
 
-  test('a count in the name becomes the quantity; a bare number is flagged', () async {
+  test('a count in the name becomes the quantity; a bare number waits for a yes', () async {
     final kopi = await meal('2x Kopi', price: 3.4);
     await meal('Teh x 3', hour: 15);
     await meal('4 pc nuggets', hour: 19);
+    await meal('3 in 1 coffee', hour: 20);
     await meal('2 eggs', hour: 8);
+    await meal('Two kaya toast', hour: 9);
     final report = await tidy.check(day, day);
-    final counts = [for (final f in report.fixes) if (f.type == TidyFix.quantityType) f.label];
-    expect(counts, ['2x Kopi → 2 × Kopi', 'Teh x 3 → 3 × Teh']);
-    expect([for (final f in report.flags) if (f.reason.startsWith('A number')) f.name], ['2 eggs']);
+    final counts = [
+      for (final f in report.fixes)
+        if (f.type == TidyFix.quantityType) (f.label, f.askFirst),
+    ];
+    expect(counts, [('2 eggs → 2 × Eggs', true), ('Two kaya toast → 2 × Kaya Toast', true), ('2x Kopi → 2 × Kopi', false), ('Teh x 3 → 3 × Teh', false)]);
+    expect(report.flags.where((f) => f.reason.startsWith('A number')), isEmpty);
 
-    await tidy.apply([for (final f in report.fixes) if (f.type == TidyFix.quantityType) f]);
+    await tidy.apply([
+      for (final f in report.fixes)
+        if (f.type == TidyFix.quantityType) f,
+    ]);
     final saved = (await db.getMealEntry(kopi))!;
     expect((saved.name, saved.quantity, saved.price), ('Kopi', 2, 3.4));
     expect(TidyService.countIn('Kopi (2)'), ('Kopi', 2));
     expect(TidyService.countIn('McNuggets 6pc'), isNull);
+    expect(TidyService.maybeCountIn('7 Up'), isNull);
+    expect(TidyService.maybeCountIn('500 ml milo'), isNull);
+    expect(TidyService.maybeCountIn('2 pcs prata'), isNull);
+    expect(TidyService.maybeCountIn('twelve wings'), ('Wings', 12));
   });
 
   test('a flag is kept until cleared, and goes out and back in the backup', () async {
@@ -129,11 +152,14 @@ void main() {
     await meal('Teh Peng', hour: 15);
     await meal('Fish and chips', hour: 20);
     final fixes = (await tidy.check(day, day)).fixes;
-    expect([for (final f in fixes) f.label], unorderedEquals([
-      'Fillet o fish with milo → Fillet O Fish + Milo (drink)',
-      'Teh Peng → a drink',
-      'Fish and chips with coke → Fish and Chips + Coke (drink)',
-    ]));
+    expect(
+      [for (final f in fixes) f.label],
+      unorderedEquals([
+        'Fillet o fish with milo → Fillet O Fish + Milo (drink)',
+        'Teh Peng → a drink',
+        'Fish and chips with coke → Fish and Chips + Coke (drink)',
+      ]),
+    );
     await tidy.apply(fixes);
     final rows = await db.getMealEntriesByDate(day);
     final milo = rows.firstWhere((m) => m.name == 'Milo');
@@ -150,7 +176,6 @@ void main() {
     expect((saved.sideOf, saved.kind), (burger, MealKind.drink));
   });
 
-
   test('asking the AI logs each batch as it goes, and stops when asked', () async {
     for (var i = 0; i < 25; i++) {
       await meal('Food $i', minute: i);
@@ -160,7 +185,9 @@ void main() {
     final ai = _FakeAi((user) {
       batches++;
       final n = user.split('\n').length;
-      return jsonEncode([for (var i = 0; i < n; i++) i == 0 ? {'kind': 'drink', 'parts': [], 'brand': null} : {'kind': 'meal', 'parts': [], 'brand': null}]);
+      return jsonEncode([
+        for (var i = 0; i < n; i++) i == 0 ? {'kind': 'drink', 'parts': [], 'brand': null} : {'kind': 'meal', 'parts': [], 'brand': null},
+      ]);
     });
     final fixes = await tidy.askAi(ai, day, day, log: lines.add);
     expect(batches, 2);
@@ -192,7 +219,10 @@ void main() {
     final dtf = await meal('din tai fung', price: 32);
     await meal('Laksa', hour: 19);
     await meal('Milo', hour: 15);
-    final fixes = [for (final f in (await tidy.check(day, day)).fixes) if (f.type == TidyFix.placeType) f];
+    final fixes = [
+      for (final f in (await tidy.check(day, day)).fixes)
+        if (f.type == TidyFix.placeType) f,
+    ];
     expect([for (final f in fixes) f.label], ['din tai fung → a meal there, dish unknown']);
     await tidy.apply(fixes);
     final saved = (await db.getMealEntry(dtf))!;
@@ -211,7 +241,9 @@ void main() {
     for (var i = 0; i < 70; i++) {
       await meal('Food $i', minute: i % 60, hour: 8 + i ~/ 60);
     }
-    String answer(String user) => jsonEncode([for (final _ in user.split('\n')) {'kind': 'drink', 'parts': [], 'brand': null}]);
+    String answer(String user) => jsonEncode([
+      for (final _ in user.split('\n')) {'kind': 'drink', 'parts': [], 'brand': null},
+    ]);
     var calls = 0;
     // Fails once, then answers the first batch; then the connection is gone.
     final ai = _FakeAi((user) {
@@ -250,11 +282,13 @@ void main() {
     await meal('Korean BBQ Chicken with Rice', hour: 13);
     await meal('Korean BBQ Chicken with Rice', hour: 14);
     await meal('Egg Fried Rice', hour: 19);
-    final fixes = [for (final f in (await tidy.check(day, day)).fixes) if (f.type == TidyFix.renameType) f];
-    expect([for (final f in fixes) f.label], unorderedEquals([
-      'Can Coconut Juice → Coconut Juice Can (1 entry)',
-      'Korean BBQ Chicken W/rice → Korean BBQ Chicken with Rice (1 entry)',
-    ]));
+    final fixes = [
+      for (final f in (await tidy.check(day, day)).fixes)
+        if (f.type == TidyFix.renameType) f,
+    ];
+    expect([
+      for (final f in fixes) f.label,
+    ], unorderedEquals(['Can Coconut Juice → Coconut Juice Can (1 entry)', 'Korean BBQ Chicken W/rice → Korean BBQ Chicken with Rice (1 entry)']));
     expect(TidyService.sameFoodKey('Fried Egg Rice'), TidyService.sameFoodKey('Egg Fried Rice'), reason: 'same words; the user decides');
     expect(TidyService.sameFoodKey('Dumplings Ban Mian'), TidyService.sameFoodKey('ban mian dumpling'));
 
@@ -264,20 +298,40 @@ void main() {
     final food = (await CatalogRepository(db).foodById(saved.foodItemId!))!;
     expect((food.name, food.brand, food.lastPrice), ('Coconut Juice Can', 'Pokka', 1.5));
     expect((await CatalogRepository(db).findFood('Can Coconut Juice'))?.name, 'Coconut Juice Can', reason: 'the old name finds it');
-    expect([for (final f in (await tidy.check(day, day)).fixes) if (f.type == TidyFix.renameType) f], isEmpty);
+    expect([
+      for (final f in (await tidy.check(day, day)).fixes)
+        if (f.type == TidyFix.renameType) f,
+    ], isEmpty);
   });
   test('a name a letter or two off goes to the most used, marked as a maybe', () async {
-    for (final (name, n) in [('Mee hoon kuey', 3), ('Mee hoon kueh', 1), ('Mee hoon kuek', 1), ('Brocolli', 1), ('Broccoli', 2), ('Tang yuan', 2), ('Yuan yang', 1), ('Kopi O', 2), ('Kopi C', 1)]) {
+    for (final (name, n) in [
+      ('Mee hoon kuey', 3),
+      ('Mee hoon kueh', 1),
+      ('Mee hoon kuek', 1),
+      ('Brocolli', 1),
+      ('Broccoli', 2),
+      ('Tang yuan', 2),
+      ('Yuan yang', 1),
+      ('Kopi O', 2),
+      ('Kopi C', 1),
+    ]) {
       for (var i = 0; i < n; i++) {
         await meal(name, hour: 8 + i);
       }
     }
-    final fixes = [for (final f in (await tidy.check(day, day)).fixes) if (f.type == TidyFix.renameType) f];
-    expect([for (final f in fixes) (f.label, f.typo)], unorderedEquals([
-      ('Mee hoon kueh → Mee hoon kuey (1 entry)', true),
-      ('Mee hoon kuek → Mee hoon kuey (1 entry)', true),
-      ('Brocolli → Broccoli (1 entry)', true),
-    ]), reason: 'not tang yuan and yuan yang, nor kopi O and C');
+    final fixes = [
+      for (final f in (await tidy.check(day, day)).fixes)
+        if (f.type == TidyFix.renameType) f,
+    ];
+    expect(
+      [for (final f in fixes) (f.label, f.typo)],
+      unorderedEquals([
+        ('Mee hoon kueh → Mee hoon kuey (1 entry)', true),
+        ('Mee hoon kuek → Mee hoon kuey (1 entry)', true),
+        ('Brocolli → Broccoli (1 entry)', true),
+      ]),
+      reason: 'not tang yuan and yuan yang, nor kopi O and C',
+    );
     expect(TidyService.typoApart('chiken rice', 'chicken rice'), isTrue);
     expect(TidyService.typoApart('chicken ring', 'chicken wing'), isFalse);
     expect(TidyService.typoApart('2 egg', '3 egg'), isFalse);
@@ -308,7 +362,10 @@ void main() {
     final cab = await meal('Cab', hour: 23, price: 11);
     await meal('Grab', hour: 8);
     await meal('Fish Ball Noodles Grab', hour: 12, price: 8.8);
-    final fixes = [for (final f in (await tidy.check(day, day)).fixes) if (f.type == TidyFix.rideType) f];
+    final fixes = [
+      for (final f in (await tidy.check(day, day)).fixes)
+        if (f.type == TidyFix.rideType) f,
+    ];
     expect([for (final f in fixes) f.label], unorderedEquals(['Cab → a cab ride', 'Grab → a cab ride']));
     await tidy.apply(fixes);
     expect(await db.getMealEntry(cab), isNull);
@@ -327,7 +384,11 @@ void main() {
     expect(food!.brand, 'NTU');
     final kaya = (await db.getMealEntriesByDate(day)).firstWhere((m) => m.name == 'Kaya toast');
     expect((await CatalogRepository(db).foodById(kaya.foodItemId!))!.brand, 'Ya Kun');
-    expect(await tidy.apply([const TidyFix.brand(name: 'NTU stars', brand: 'Other')]), 0, reason: 'already has one');
+    expect(
+      await tidy.apply([const TidyFix.brand(name: 'NTU stars', brand: 'Other')]),
+      0,
+      reason: 'already has one',
+    );
   });
 
   test('one suggestion applied can be taken back on its own, unless changed since', () async {
@@ -351,17 +412,19 @@ void main() {
 
   test('the AI splits a name into a main with its sides and drinks, tagged; the tags are kept when applied', () async {
     final id = await meal('Kaya toast set w kopi', hour: 8);
-    final ai = _FakeAi((user) => jsonEncode([
-          {
-            'kind': 'snack',
-            'parts': [
-              {'name': 'kaya toast', 'kind': 'snack'},
-              {'name': 'soft boiled eggs', 'kind': 'side'},
-              {'name': 'Kopi', 'kind': 'drink'},
-            ],
-            'brand': null,
-          },
-        ]));
+    final ai = _FakeAi(
+      (user) => jsonEncode([
+        {
+          'kind': 'snack',
+          'parts': [
+            {'name': 'kaya toast', 'kind': 'snack'},
+            {'name': 'soft boiled eggs', 'kind': 'side'},
+            {'name': 'Kopi', 'kind': 'drink'},
+          ],
+          'brand': null,
+        },
+      ]),
+    );
     final split = (await tidy.askAi(ai, day, day)).firstWhere((f) => f.type == TidyFix.splitType);
     expect(split.kinds, ['snack', 'side', 'drink']);
     expect(split.label, 'Kaya toast set w kopi → Kaya Toast (snack) + Soft Boiled Eggs + Kopi (drink)');
@@ -373,14 +436,30 @@ void main() {
     final meals = await db.getMealEntriesByDate(day);
     final main = meals.firstWhere((m) => m.id == id);
     expect((main.name, main.kind), ('Kaya Toast', 'snack'));
-    expect({for (final m in meals) if (m.sideOf == id) m.name: m.kind}, {'Soft Boiled Eggs': 'snack', 'Kopi': 'drink'});
+    expect(
+      {
+        for (final m in meals)
+          if (m.sideOf == id) m.name: m.kind,
+      },
+      {'Soft Boiled Eggs': 'snack', 'Kopi': 'drink'},
+    );
   });
 
   test('a split without tags keeps the meal as logged, drinks by name', () {
     const f = TidyFix.split(mealId: 1, name: 'x', parts: ['Chicken Rice', 'Teh Peng', 'Egg']);
     expect(f.splitKinds('meal'), ['meal', 'drink', 'side']);
     expect(f.label, 'x → Chicken Rice + Teh Peng (drink) + Egg');
-    expect(TidyFix.fromJson({'type': 'split', 'meal': 1, 'name': 'x', 'parts': ['A', 'B'], 'kinds': ['side', 'side']})!.kinds, isEmpty, reason: 'the first must be the main');
+    expect(
+      TidyFix.fromJson({
+        'type': 'split',
+        'meal': 1,
+        'name': 'x',
+        'parts': ['A', 'B'],
+        'kinds': ['side', 'side'],
+      })!.kinds,
+      isEmpty,
+      reason: 'the first must be the main',
+    );
   });
 
   test('a brand in the name comes out of it and onto the food; a name that is only the brand stays', () async {
@@ -390,10 +469,10 @@ void main() {
     await CatalogRepository(db).saveFood(FoodItem(name: 'Kaya Toast', brand: 'Killiney'));
     await meal('Killiney kaya toast', hour: 8);
     final fixes = (await tidy.check(day, day)).fixes.where((f) => f.type == TidyFix.brandNameType).toList();
-    expect({for (final f in fixes) f.label}, {
-      "McDonald's McSpicy → McSpicy, from McDonald's (2 entries)",
-      'Killiney kaya toast → Kaya Toast, from Killiney (1 entry)',
-    });
+    expect(
+      {for (final f in fixes) f.label},
+      {"McDonald's McSpicy → McSpicy, from McDonald's (2 entries)", 'Killiney kaya toast → Kaya Toast, from Killiney (1 entry)'},
+    );
     expect(await tidy.apply(fixes), 2);
     final m = (await db.getMealEntry(a))!;
     expect(m.name, 'McSpicy');
@@ -407,9 +486,11 @@ void main() {
   test('the AI\'s brand comes out of the name when it is in it', () async {
     await meal('Old Chang Kee curry puff', hour: 16);
     await meal('Curry puff', hour: 17);
-    final ai = _FakeAi((user) => jsonEncode([
-          for (final line in user.split('\n')) {'kind': 'snack', 'parts': [], 'brand': line.contains('Old') ? 'Old Chang Kee' : 'Old Chang Kee'},
-        ]));
+    final ai = _FakeAi(
+      (user) => jsonEncode([
+        for (final line in user.split('\n')) {'kind': 'snack', 'parts': [], 'brand': line.contains('Old') ? 'Old Chang Kee' : 'Old Chang Kee'},
+      ]),
+    );
     final fixes = await tidy.askAi(ai, day, day);
     expect(fixes.where((f) => f.type == TidyFix.brandNameType).single.mainName, 'Curry Puff');
     expect(fixes.where((f) => f.type == TidyFix.brandType).single.name, 'Curry puff', reason: 'no brand in that name: the food gets it');
@@ -424,7 +505,11 @@ void main() {
     await db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 10, 14, 13), name: 'Kueh', kind: 'snack'));
     await meal('Kueh', hour: 14);
     final mixed = (await tidy.check(day, day)).fixes.where((f) => f.mixed).toList();
-    expect([for (final f in mixed) (f.mealId, f.kind, f.note)], [(odd, 'snack', 'Usually a snack: 4 of 5 times')], reason: 'Kueh is half and half: no usual kind');
+    expect(
+      [for (final f in mixed) (f.mealId, f.kind, f.note)],
+      [(odd, 'snack', 'Usually a snack: 4 of 5 times')],
+      reason: 'Kueh is half and half: no usual kind',
+    );
     final round = TidyFix.fromJson(mixed.single.toJson())!;
     expect((round.mixed, round.note), (true, 'Usually a snack: 4 of 5 times'));
     expect(TidyFix.together([...mixed, ...mixed.map((f) => f.onEntry(f))]).length, 1);
@@ -432,7 +517,13 @@ void main() {
 
   test('a part of a split can be its own entry, not a side', () async {
     final id = await meal('Chicken rice, kopi and curry puff', hour: 12);
-    final f = TidyFix.split(mealId: id, name: 'Chicken rice, kopi and curry puff', date: day, parts: ['Chicken rice', 'Kopi', 'Curry puff'], kinds: ['meal', 'drink', 'own:snack']);
+    final f = TidyFix.split(
+      mealId: id,
+      name: 'Chicken rice, kopi and curry puff',
+      date: day,
+      parts: ['Chicken rice', 'Kopi', 'Curry puff'],
+      kinds: ['meal', 'drink', 'own:snack'],
+    );
     expect(f.label, 'Chicken rice, kopi and curry puff → Chicken rice + Kopi (drink) + Curry puff (own snack)');
     expect(TidyFix.fromJson(f.toJson())!.kinds, ['meal', 'drink', 'own:snack']);
     expect(await tidy.apply([f]), 1);
@@ -443,17 +534,20 @@ void main() {
   });
 }
 
-
 class _FakeAi implements AiClient {
   _FakeAi(this.reply);
 
   final String Function(String user) reply;
 
   @override
-  Future<String> complete({required String system, required String user, List<AiTool> tools = const [], Duration timeout = AiClient.defaultTimeout, bool quick = false}) async =>
-      reply(user);
+  Future<String> complete({
+    required String system,
+    required String user,
+    List<AiTool> tools = const [],
+    Duration timeout = AiClient.defaultTimeout,
+    bool quick = false,
+  }) async => reply(user);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-
 }

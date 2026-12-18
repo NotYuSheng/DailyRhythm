@@ -83,7 +83,10 @@ class TidyService {
   static List<String>? drinkIn(String name) {
     final pieces = name.split(_joins).map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
     if (pieces.length < 2) return null;
-    final drinks = [for (final p in pieces) if (Drinks.isDrink(p)) p];
+    final drinks = [
+      for (final p in pieces)
+        if (Drinks.isDrink(p)) p,
+    ];
     if (drinks.isEmpty || drinks.length == pieces.length) return null;
     // The food keeps its own joins: "Fish and chips with coke" is
     // "Fish and chips" and "coke".
@@ -129,8 +132,25 @@ class TidyService {
     return null;
   }
 
-  /// A number at the start that may be how many: "2 eggs", not "4 pc nuggets".
-  static final _maybeCount = RegExp(r'^\d{1,2}\s+(?!(?:pc|pcs|piece|pieces|pc\.|ml|g|l)\b)\S', caseSensitive: false);
+  /// A number at the start that may be how many: "2 eggs", "two eggs";
+  /// not a size ("4 pc nuggets", "500 ml milo") or a name ("3 in 1 coffee",
+  /// "7 Up").
+  static final _maybeCount = RegExp(
+    r'^(\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?!(?:pc|pcs|piece|pieces|ml|cl|l|g|kg|oz|in|up|plus|%)(?:\b|\.|\s|$))(\S.*)$',
+    caseSensitive: false,
+  );
+  static const _words = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+
+  /// The food and count in a name that may start with how many, or null.
+  static (String, int)? maybeCountIn(String name) {
+    final m = _maybeCount.firstMatch(name.trim());
+    if (m == null) return null;
+    final n = m.group(1)!.toLowerCase();
+    final count = int.tryParse(n) ?? _words.indexOf(n) + 2;
+    final food = m.group(2)!.trim();
+    if (count < 2 || count > 20 || !RegExp('[a-z]', caseSensitive: false).hasMatch(food)) return null;
+    return (tidyName(food), count);
+  }
 
   Future<Set<String>> dismissed() async => (await SharedPreferences.getInstance()).getStringList(_dismissedKey)?.toSet() ?? {};
 
@@ -192,8 +212,9 @@ class TidyService {
         final counted = m.quantity == 1 ? countIn(m.name) : null;
         if (counted case (final food, final count)) {
           fixes.add(TidyFix.quantity(mealId: m.id!, name: m.name, date: m.date, food: food, count: count));
-        } else if (m.quantity == 1 && _maybeCount.hasMatch(m.name)) {
-          flags.add(TidyFlag(mealId: m.id!, name: m.name, date: m.date, reason: 'A number in the name; how many?'));
+        } else if ((m.quantity == 1 ? maybeCountIn(m.name) : null) case (final food, final count)) {
+          const note = 'The number may be part of its name';
+          fixes.add(TidyFix.quantity(mealId: m.id!, name: m.name, date: m.date, food: food, count: count, note: note));
         }
         if (withDrink == null && _combined.hasMatch(m.name) && !hasSides.contains(m.id)) {
           flags.add(TidyFlag(mealId: m.id!, name: m.name, date: m.date, reason: 'May be more than one food; the AI can split it'));
@@ -220,10 +241,25 @@ class TidyService {
     ]);
     final renames = await _renames({for (final m in meals) m.name});
     fixes.insertAll(0, renames);
-    fixes.addAll(await _brandsInNames({for (final m in meals) if (!m.placeOnly) m.name}, brands, skip: {for (final f in renames) f.name!}));
+    fixes.addAll(
+      await _brandsInNames(
+        {
+          for (final m in meals)
+            if (!m.placeOnly) m.name,
+        },
+        brands,
+        skip: {for (final f in renames) f.name!},
+      ),
+    );
     return TidyReport(
-      fixes: [for (final f in fixes) if (!skip.contains(f.key)) f],
-      flags: [for (final f in flags) if (!skip.contains(f.key)) f],
+      fixes: [
+        for (final f in fixes)
+          if (!skip.contains(f.key)) f,
+      ],
+      flags: [
+        for (final f in flags)
+          if (!skip.contains(f.key)) f,
+      ],
     );
   }
 
@@ -234,7 +270,9 @@ class TidyService {
   Future<List<TidyFix>> _mixedKinds(List<MealEntry> inRange) async {
     final db = await _db.database;
     final byName = <String, Map<String, int>>{};
-    for (final r in await db.rawQuery('SELECT LOWER(TRIM(name)) AS n, kind, COUNT(*) AS c FROM meal_entries WHERE side_of IS NULL AND place_only = 0 GROUP BY n, kind')) {
+    for (final r in await db.rawQuery(
+      'SELECT LOWER(TRIM(name)) AS n, kind, COUNT(*) AS c FROM meal_entries WHERE side_of IS NULL AND place_only = 0 GROUP BY n, kind',
+    )) {
       (byName[r['n'] as String] ??= {})[r['kind'] as String? ?? MealKind.meal] = (r['c'] as num).toInt();
     }
     final usual = <String, (String, int, int)>{};
@@ -355,7 +393,8 @@ class TidyService {
 
   /// The most used name, then the one in title case, then the first.
   static String _mostUsed(List<(String, int)> group) {
-    final sorted = [...group]..sort((a, b) {
+    final sorted = [...group]
+      ..sort((a, b) {
         if (a.$2 != b.$2) return b.$2.compareTo(a.$2);
         final aTidy = tidyName(a.$1) == a.$1, bTidy = tidyName(b.$1) == b.$1;
         if (aTidy != bTidy) return aTidy ? -1 : 1;
@@ -380,12 +419,25 @@ class TidyService {
 
   /// Asks the AI about the foods' names (only the names are sent): meal or
   /// snack, several foods in one, and brand.
-  Future<List<TidyFix>> askAi(AiClient ai, DateTime start, DateTime end, {TidyProgress? progress, void Function(String line)? log, bool Function()? stopped}) async {
-    final meals = [for (final m in await _meals(start, end)) if (!m.isSide) m];
+  Future<List<TidyFix>> askAi(
+    AiClient ai,
+    DateTime start,
+    DateTime end, {
+    TidyProgress? progress,
+    void Function(String line)? log,
+    bool Function()? stopped,
+  }) async {
+    final meals = [
+      for (final m in await _meals(start, end))
+        if (!m.isSide) m,
+    ];
     final hasSides = {for (final m in await _meals(start, end)) ?m.sideOf};
     final brands = {for (final f in await CatalogRepository(_db).searchFoods('', limit: 1 << 20)) ?f.brand};
     // A place has no dish to ask about.
-    final names = {for (final m in meals) if (!m.placeOnly && !Places.isPlace(m.name, also: brands) && !_ride.hasMatch(m.name)) m.name}.toList();
+    final names = {
+      for (final m in meals)
+        if (!m.placeOnly && !Places.isPlace(m.name, also: brands) && !_ride.hasMatch(m.name)) m.name,
+    }.toList();
     final foods = {for (final f in await CatalogRepository(_db).searchFoods('', limit: 1 << 20)) f.name.toLowerCase(): f};
     // Answers kept from earlier checks, so one cut short picks up where it
     // stopped; kept per prompt, as a new prompt asks something else.
@@ -463,7 +515,8 @@ class TidyService {
     final fixes = <TidyFix>[];
     final branded = <String>{};
     final counts = {
-      for (final r in await (await _db.database).rawQuery('SELECT name, COUNT(*) AS n FROM meal_entries GROUP BY name')) r['name'] as String: (r['n'] as num).toInt(),
+      for (final r in await (await _db.database).rawQuery('SELECT name, COUNT(*) AS n FROM meal_entries GROUP BY name'))
+        r['name'] as String: (r['n'] as num).toInt(),
     };
     for (final m in meals) {
       final a = answers[m.name];
@@ -488,7 +541,10 @@ class TidyService {
         }
       }
     }
-    return [for (final f in fixes) if (!skip.contains(f.key)) f.asGuess()];
+    return [
+      for (final f in fixes)
+        if (!skip.contains(f.key)) f.asGuess(),
+    ];
   }
 
   /// How long to wait before each retry of a batch that failed in a way
@@ -498,7 +554,7 @@ class TidyService {
   /// Asks about one batch, trying again after [retryWaits] when it fails in
   /// a way that may pass.
   static Future<String> _ask(AiClient ai, List<String> batch, String range, {void Function(String)? log, bool Function()? stopped}) async {
-    for (var attempt = 0;; attempt++) {
+    for (var attempt = 0; ; attempt++) {
       try {
         return await ai.complete(system: _prompt, user: batch.join('\n'), quick: true, timeout: const Duration(seconds: 90));
       } on AiException catch (e) {
@@ -573,7 +629,9 @@ class TidyService {
     final list = decoded is Map ? decoded['fixes'] : decoded;
     if (list is! List) throw const FormatException('Not a suggestions file');
     final db = await _db.database;
-    final names = {for (final r in await db.query('meal_entries', columns: ['id', 'name'])) r['id'] as int: r['name'] as String};
+    final names = {
+      for (final r in await db.query('meal_entries', columns: ['id', 'name'])) r['id'] as int: r['name'] as String,
+    };
     final skip = await dismissed();
     return [
       for (final j in list.whereType<Map<String, dynamic>>())
@@ -752,7 +810,8 @@ class TidyService {
           // before the catalog may have none, and then gets one.
           final lower = fix.name!.trim().toLowerCase();
           final ids = {
-            for (final r in await db.query('meal_entries', columns: ['food_item_id'], where: 'LOWER(TRIM(name)) = ?', whereArgs: [lower], distinct: true)) ?r['food_item_id'] as int?,
+            for (final r in await db.query('meal_entries', columns: ['food_item_id'], where: 'LOWER(TRIM(name)) = ?', whereArgs: [lower], distinct: true))
+              ?r['food_item_id'] as int?,
             ?(await catalog.findFood(fix.name!))?.id,
           };
           var branded = false;
@@ -810,8 +869,7 @@ class TidyService {
                   kind: TidyFix.ownKind(kinds[j]) ?? (kinds[j] == MealKind.drink ? MealKind.drink : mainKind),
                   alcohol: (kinds[j] == MealKind.drink || TidyFix.ownKind(kinds[j]) == MealKind.drink) && Drinks.isAlcohol(part),
                   sideOf: TidyFix.ownKind(kinds[j]) == null ? meal.id : null,
-                ).toMap())
-                  ..remove('id'),
+                ).toMap())..remove('id'),
               );
             }
             await _dropUnusedFood(txn, meal.foodItemId);
@@ -825,16 +883,18 @@ class TidyService {
           });
           applied++;
         case TidyFix.rideType when meal != null && !meal.isSide:
-          await SpendingRepository(_db).save(SpendingEntry(
-            date: meal.date,
-            time: meal.timeKnown ? meal.time : null,
-            label: rideApp(meal.name),
-            amount: meal.price ?? 0,
-            currency: meal.currency,
-            category: SpendingEntry.cab,
-            notes: meal.price == null ? 'Fare not logged' : meal.notes,
-            rawText: meal.rawText,
-          ));
+          await SpendingRepository(_db).save(
+            SpendingEntry(
+              date: meal.date,
+              time: meal.timeKnown ? meal.time : null,
+              label: rideApp(meal.name),
+              amount: meal.price ?? 0,
+              currency: meal.currency,
+              category: SpendingEntry.cab,
+              notes: meal.price == null ? 'Fare not logged' : meal.notes,
+              rawText: meal.rawText,
+            ),
+          );
           await _db.deleteMealEntry(meal.id!);
           applied++;
         case TidyFix.renameType:
@@ -878,7 +938,8 @@ class TidyService {
     final catalog = CatalogRepository(_db);
     final db = await _db.database;
     final oldFoods = {
-      for (final r in await db.query('meal_entries', columns: ['food_item_id'], where: 'name = ?', whereArgs: [from], distinct: true)) ?r['food_item_id'] as int?,
+      for (final r in await db.query('meal_entries', columns: ['food_item_id'], where: 'name = ?', whereArgs: [from], distinct: true))
+        ?r['food_item_id'] as int?,
     };
     if (oldFoods.isEmpty && (await db.query('meal_entries', where: 'name = ?', whereArgs: [from], limit: 1)).isEmpty) return false;
     final target = await catalog.findFood(to);
@@ -886,14 +947,16 @@ class TidyService {
     // The food keeps what it knows; what only the other name knew
     // (calories, brand, price) comes along, and that name becomes an
     // alias, so typing it finds the food.
-    final toId = await catalog.saveFood(FoodItem(
-      name: to,
-      aliases: [if (from.toLowerCase() != to.toLowerCase()) from],
-      kcal: target?.kcal == null ? variant?.kcal : null,
-      kcalSource: target?.kcal == null ? variant?.kcalSource : null,
-      lastPrice: target?.lastPrice == null ? variant?.lastPrice : null,
-      brand: target?.brand == null ? (brand ?? variant?.brand) : null,
-    ));
+    final toId = await catalog.saveFood(
+      FoodItem(
+        name: to,
+        aliases: [if (from.toLowerCase() != to.toLowerCase()) from],
+        kcal: target?.kcal == null ? variant?.kcal : null,
+        kcalSource: target?.kcal == null ? variant?.kcalSource : null,
+        lastPrice: target?.lastPrice == null ? variant?.lastPrice : null,
+        brand: target?.brand == null ? (brand ?? variant?.brand) : null,
+      ),
+    );
     await db.transaction((txn) async {
       await txn.update('meal_entries', {'name': to, 'food_item_id': toId}, where: 'name = ?', whereArgs: [from]);
       for (final id in oldFoods) {

@@ -169,9 +169,8 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
     final db = ref.read(databaseProvider);
     final same = _groups[_index];
     if (fix.mealId == null || same.length > 1) {
-      final entries = fix.mealId == null
-          ? await db.mealsNamed([fix.name!])
-          : [for (final f in same) ?await db.getMealEntry(f.mealId!)];
+      // Several entries: pick which day.
+      final entries = fix.mealId == null ? await db.mealsNamed([fix.name!]) : [for (final f in same) ?await db.getMealEntry(f.mealId!)];
       if (!mounted) return;
       await showModalBottomSheet<void>(
         context: context,
@@ -271,9 +270,8 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
                   entries: _groups[_index].length,
                   onSplit: _busy
                       ? null
-                      : (parts, kinds) => setState(
-                          () => _setFix(_index, TidyFix.split(mealId: fix.mealId!, name: fix.name!, date: fix.date, parts: parts, kinds: kinds)),
-                        ),
+                      : (parts, kinds) =>
+                            setState(() => _setFix(_index, TidyFix.split(mealId: fix.mealId!, name: fix.name!, date: fix.date, parts: parts, kinds: kinds))),
                 ),
                 Wrap(
                   alignment: WrapAlignment.spaceBetween,
@@ -281,7 +279,7 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
                     TextButton.icon(
                       onPressed: _busy ? null : () => _openDay(fix),
                       icon: const Icon(Icons.event_note_outlined, size: 18),
-                      label: Text(fix.mealId == null || _groups[_index].length > 1 ? 'See the entries' : 'Open the day'),
+                      label: const Text('Open the day'),
                     ),
                     if (tidyFixOpensMeal(fix) || tidyFixEditable(fix.type))
                       TextButton.icon(
