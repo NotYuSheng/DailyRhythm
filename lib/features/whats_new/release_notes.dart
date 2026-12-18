@@ -31,6 +31,7 @@ const releaseNotes = [
       'Activities: a card a group in the new look, the tags you pick most stand out, Save at the top right, and a question when something you usually do on this weekday isn’t ticked.',
       'Fun facts no longer count the garden’s plants.',
       'Tidy up: saying yes to a brand works for foods logged before the food list existed, instead of saying the entry had changed.',
+      'Comes with: add each side on its own, tap one other foods come with, or remove one with its cross; no more commas.',
       'Tidy up: a count at the start of a name (2 eggs, two kaya toast) is offered as how many, unticked; Open the day is on every suggestion, in the review and in each row’s ⋮ menu.',
       'Tidy up: the same food with the same suggestion is answered once, for every entry; a new check finds foods logged as different kinds; several foods in one name can each be a side, its drink, or its own entry; no popup after applying.',
       'Tidy up review: Open the day shows the entry with the rest of its day, and a single suggestion can be reviewed on its own.',

@@ -36,6 +36,7 @@ import '../../../tidy/presentation/flag_sheet.dart';
 import '../../../garden/presentation/garden_style.dart';
 import '../../../../shared/widgets/forms/time_wheel.dart';
 import '../../../../shared/widgets/ui/ui.dart';
+import 'sides_editor.dart';
 
 import 'package:forui/forui.dart';
 
@@ -667,16 +668,13 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
   /// Sets what this food usually comes with, for every meal of it.
   Future<void> _editSides() async {
     final food = _matcher.exact(_nameController.text)?.item.name ?? tidyName(_nameController.text);
-    final typed = await _askText(
-      title: 'What $food comes with',
-      label: 'Sides, separated by commas',
-      hint: 'e.g. Fries, Coleslaw',
-      helper: 'Its calories and price are for the plate as usual. Swap or leave out a side on any meal.',
-      initial: _sides.join(', '),
+    final typed = await showDialog<List<String>>(
+      context: context,
+      builder: (_) => SidesEditor(food: food, sides: _sides, known: _sideNames, tidy: tidyName),
     );
     if (typed == null || !mounted) return;
     setState(() {
-      _sidesEdit = [for (final s in Plate.parseSides(typed)) tidyName(s)];
+      _sidesEdit = typed;
       _changes = [
         for (final c in _changes)
           if (_sidesEdit!.any((s) => s.toLowerCase() == c.side.toLowerCase())) c,
