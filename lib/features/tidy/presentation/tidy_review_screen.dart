@@ -61,7 +61,9 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
     if (!mounted) return;
     invalidateDayLog(ref, fix.date ?? DateTime.now());
     if (applied == 0) {
-      messenger.showSnackBar(const SnackBar(content: Text('That entry has changed since, so it was left as it is.')));
+      messenger.showSnackBar(SnackBar(
+        content: Text(fix.type == TidyFix.brandType ? '${fix.name} already has a brand, so it was left as it is.' : 'That entry has changed since, so it was left as it is.'),
+      ));
     } else {
       _yes++;
     }

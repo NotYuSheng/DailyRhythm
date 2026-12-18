@@ -317,6 +317,18 @@ void main() {
     expect(rides.firstWhere((r) => r.label == 'Grab').notes, 'Fare not logged');
     expect((await db.getMealEntriesByDate(day)).single.name, 'Fish Ball Noodles Grab', reason: 'a delivery stays food');
   });
+  test('a brand applies to entries with no food yet, or one named in another case', () async {
+    final old = await meal('NTU stars', hour: 12);
+    await meal('Kaya toast', hour: 8);
+    expect((await db.getMealEntry(old))!.foodItemId, isNull, reason: 'logged before the catalog');
+    final applied = await tidy.apply([const TidyFix.brand(name: 'NTU stars', brand: 'NTU'), const TidyFix.brand(name: 'kaya toast', brand: 'Ya Kun')]);
+    expect(applied, 2);
+    final food = await CatalogRepository(db).foodById((await db.getMealEntry(old))!.foodItemId!);
+    expect(food!.brand, 'NTU');
+    final kaya = (await db.getMealEntriesByDate(day)).firstWhere((m) => m.name == 'Kaya toast');
+    expect((await CatalogRepository(db).foodById(kaya.foodItemId!))!.brand, 'Ya Kun');
+    expect(await tidy.apply([const TidyFix.brand(name: 'NTU stars', brand: 'Other')]), 0, reason: 'already has one');
+  });
 }
 
 
@@ -331,4 +343,5 @@ class _FakeAi implements AiClient {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
 }

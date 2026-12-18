@@ -30,6 +30,7 @@ const releaseNotes = [
       'Tidy up: How it works shows each step, and Same food, different names now catches typos (Brocolli, Mee hoon kueh), unticked for you to check.',
       'Activities: a card a group in the new look, the tags you pick most stand out, Save at the top right, and a question when something you usually do on this weekday isn’t ticked.',
       'Fun facts no longer count the garden’s plants.',
+      'Tidy up: saying yes to a brand works for foods logged before the food list existed, instead of saying the entry had changed.',
       'Tidy up: each suggestion’s ⋮ menu lets you change it when it’s nearly right, or see its entries and open their day to fix them yourself.',
       'Tags show how often and when each was last used.',
       'Insights: a Health tab for symptoms (their days, the period before, what goes with them) and your watch’s resting heart rate and HRV; Overview shows activities it’s been a while since.',
