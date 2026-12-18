@@ -2,6 +2,7 @@ import 'package:daily_rhythm/features/tidy/presentation/how_tidy_works.dart';
 import 'package:daily_rhythm/features/meals/data/models/meal_entry.dart';
 import 'package:daily_rhythm/features/meals/presentation/screens/add_meal_screen.dart';
 import 'package:daily_rhythm/features/tidy/domain/tidy_item.dart';
+import 'package:daily_rhythm/features/today/presentation/today_screen.dart';
 import 'package:daily_rhythm/features/tidy/presentation/tidy_review_screen.dart';
 import 'package:daily_rhythm/features/tidy/presentation/tidy_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -407,5 +408,31 @@ void main() {
     final main = meals!.firstWhere((m) => m.id == id);
     expect(main.name, 'McSpicy');
     expect({for (final m in meals) if (m.sideOf == id) m.name: m.kind}, {'Fries': 'meal', 'Coke': 'drink'});
+  });
+
+  testWidgets('one suggestion can be reviewed on its own, and the review opens its day', (tester) async {
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    final db = await openTestDatabase();
+    addTearDown(closeTestDatabase);
+    tester.view.physicalSize = const Size(360 * 3, 800 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final day = DateTime(2026, 10, 14);
+    await tester.runAsync(() => db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 10, 14, 15), name: '2x Laksa')));
+
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(home: TidyScreen(start: day, end: day))));
+    await tester.pumpAndSettle();
+    await tapCheck(tester);
+    await settle(tester);
+    await openPart(tester, 'Quantities in the name');
+    await tapShown(tester, find.text('Review it on its own'));
+    await settle(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 1'), findsOneWidget);
+    await tapShown(tester, find.text('Open the day'));
+    await settle(tester);
+    await tester.pumpAndSettle();
+    expect(find.byType(TodayScreen), findsOneWidget);
+    expect(tester.widget<TodayScreen>(find.byType(TodayScreen)).day, day);
   });
 }

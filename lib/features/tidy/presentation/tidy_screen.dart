@@ -20,11 +20,11 @@ import '../../../shared/utils/date_utils.dart';
 import '../../ai/data/ai_providers.dart';
 import '../../garden/presentation/widgets/day_log_card.dart';
 import '../../meals/presentation/screens/add_meal_screen.dart';
-import '../../today/presentation/today_screen.dart';
 import '../data/tidy_service.dart';
 import '../../meals/data/models/meal_entry.dart';
 import '../domain/tidy_item.dart';
 import 'fix_editor.dart';
+import 'entries_sheet.dart';
 import 'how_tidy_works.dart';
 import 'tidy_review_screen.dart';
 
@@ -67,6 +67,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     TidyFix.rideType,
     TidyFix.renameType,
     _typos,
+    TidyFix.brandNameType,
     TidyFix.kindType,
     TidyFix.splitType,
     TidyFix.sideType,
@@ -96,11 +97,12 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     TidyFix.quantityType: 'Quantities',
     TidyFix.placeType: 'Just a place',
     TidyFix.brandType: 'Brands',
+    TidyFix.brandNameType: 'Brand in name',
     _flags: 'Worth a look',
   };
 
   /// The parts the AI can help find.
-  static const _aiParts = {TidyFix.kindType, TidyFix.splitType, TidyFix.brandType};
+  static const _aiParts = {TidyFix.kindType, TidyFix.splitType, TidyFix.brandType, TidyFix.brandNameType};
 
   /// Which parts a check looks for: all, unless narrowed.
   Set<String> _lookFor = {..._parts};
@@ -167,7 +169,8 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     final last = await _service.lastApply();
     if (!mounted) return;
     setState(() {
-      if (look != null) _lookFor = {...look.where(_parts.contains)};
+      // Brand in the name came after Brands: looked for wherever brands are.
+      if (look != null) _lookFor = {...look.where(_parts.contains), if (look.contains(TidyFix.brandType)) TidyFix.brandNameType};
       _lastApply = last;
       final report = session == null ? null : TidyReport.fromJson(session['report'] as Map<String, dynamic>? ?? const {});
       if (session != null && report != null && !report.isEmpty) {
@@ -419,7 +422,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
           ..clear()
           ..addAll([
             for (final f in report.fixes)
-              if (!f.guess && f.type != TidyFix.renameType && f.type != TidyFix.rideType) f.key,
+              if (!f.guess && f.type != TidyFix.renameType && f.type != TidyFix.brandNameType && f.type != TidyFix.rideType) f.key,
           ]);
       }
     });
@@ -589,7 +592,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (sheet) => _EntriesSheet(title: title, entries: entries),
+      builder: (sheet) => TidyEntriesSheet(title: title, entries: entries),
     );
     if (!mounted) return;
     final left = await load();
@@ -949,7 +952,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
           final count = key == _flags ? report.flags.length : fixes.length;
           if (count == 0) continue;
           final ticked = fixes.where((f) => _picked.contains(f.key)).length;
-          final guesses = fixes.where((f) => f.guess || f.typo || f.type == TidyFix.renameType || f.type == TidyFix.rideType).length;
+          final guesses = fixes.where((f) => f.guess || f.typo || f.type == TidyFix.renameType || f.type == TidyFix.brandNameType || f.type == TidyFix.rideType).length;
           final (icon, tone) = key == _flags ? (Icons.visibility_outlined, DayTone.learn) : _look(key == _typos ? TidyFix.renameType : key);
           tiles.add(
             ListTile(
@@ -983,7 +986,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
                 onPressed: busy ? null : () => _review([for (final t in _parts) ...report.fixes.where((f) => partOf(f) == t)]),
                 style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
                 icon: const Icon(Icons.style_outlined),
-                label: Text('Or review all ${report.fixes.length} one by one'),
+                label: Text(report.fixes.length == 1 ? 'Or review it on its own' : 'Or review all ${report.fixes.length} one by one'),
               ),
             ),
           );
@@ -1000,13 +1003,13 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
           ),
         );
         final fixes = _inPart(report);
-        if (part != _flags && fixes.length > 1) {
+        if (part != _flags && fixes.isNotEmpty) {
           items.add(
             FilledButton.icon(
               onPressed: busy ? null : () => _review(fixes),
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
               icon: const Icon(Icons.style_outlined),
-              label: Text('Review one by one (${fixes.length})'),
+              label: Text(fixes.length == 1 ? 'Review it on its own' : 'Review one by one (${fixes.length})'),
             ),
           );
         }
@@ -1027,6 +1030,8 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
                 ? 'A letter or two apart, so maybe a typo, maybe another food: tick the typos'
                 : type == TidyFix.renameType
                 ? 'Word order can change the food (egg fried rice, fried egg rice): tick the ones that are the same'
+                : type == TidyFix.brandNameType
+                ? 'The brand moves onto the food, and the name keeps the dish. A name that’s only the brand stays as it is'
                 : guesses == 0
                 ? null
                 : guesses == group.length
@@ -1245,62 +1250,3 @@ class _LogView extends StatelessWidget {
   }
 }
 
-/// The entries behind a suggestion, newest first: tap one to open its day,
-/// or the pencil to change the entry itself.
-class _EntriesSheet extends StatelessWidget {
-  const _EntriesSheet({required this.title, required this.entries});
-
-  final String title;
-  final List<MealEntry> entries;
-
-  static final _date = DateFormat('EEE d MMM y');
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.theme.colors;
-    final n = entries.length;
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-              child: Text(title, style: uiText(17, FontWeight.w700, c.foreground)),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(
-                n == 0 ? 'No entries left with this name.' : '${n == 1 ? '1 entry' : '$n entries'}. Open a day to see it all, or change the entry itself.',
-                style: uiText(13, FontWeight.w400, c.mutedForeground),
-              ),
-            ),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final m in entries)
-                    ListTile(
-                      title: Text(_date.format(m.date), style: uiText(14, FontWeight.w500, c.foreground)),
-                      subtitle: Text(
-                        [m.name, if (m.timeKnown) DateFormat.Hm().format(m.time)].join(' · '),
-                        style: uiText(13, FontWeight.w400, c.mutedForeground),
-                      ),
-                      onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => TodayScreen(day: m.date))),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.edit_outlined),
-                        tooltip: 'Change this entry',
-                        onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => AddMealScreen(entry: m))),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}

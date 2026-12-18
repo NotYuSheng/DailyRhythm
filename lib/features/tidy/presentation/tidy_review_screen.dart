@@ -14,6 +14,8 @@ import '../../meals/data/models/meal_entry.dart';
 import '../../meals/presentation/screens/add_meal_screen.dart';
 import '../data/tidy_service.dart';
 import '../domain/tidy_item.dart';
+import '../../today/presentation/today_screen.dart';
+import 'entries_sheet.dart';
 import 'fix_editor.dart';
 
 /// Goes through suggestions one at a time. Yes changes that entry at once,
@@ -150,6 +152,29 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
     await _answer(_sayYes);
   }
 
+  /// The day the entry is on, to see it with the rest of that day; for a
+  /// suggestion by name (brand, rename), every entry with it, each opening
+  /// its day.
+  Future<void> _openDay(TidyFix fix) async {
+    final db = ref.read(databaseProvider);
+    if (fix.mealId == null) {
+      final entries = await db.mealsNamed([fix.name!]);
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (_) => TidyEntriesSheet(title: fix.name!, entries: entries),
+      );
+    } else {
+      final day = (await db.getMealEntry(fix.mealId!))?.date ?? fix.date;
+      if (day == null || !mounted) return;
+      await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => TodayScreen(day: day)));
+    }
+    // What was changed there shows on the card.
+    if (mounted) setState(() {});
+  }
+
   /// Corrects the suggestion. One about an entry opens it as the
   /// suggestion leaves it, to change anything: saved, that's the answer;
   /// left, it's as it was (an earlier answer stands). One by name (brand,
@@ -232,17 +257,22 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
                           () => _fixes[_index] = TidyFix.split(mealId: fix.mealId!, name: fix.name!, date: fix.date, parts: parts, kinds: kinds),
                         ),
                 ),
-                if (tidyFixOpensMeal(fix) || tidyFixEditable(fix.type))
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: _busy ? null : () => _correct(fix),
-                      icon: const Icon(Icons.tune, size: 18),
-                      label: const Text('Change the suggestion'),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  children: [
+                    TextButton.icon(
+                      onPressed: _busy ? null : () => _openDay(fix),
+                      icon: const Icon(Icons.event_note_outlined, size: 18),
+                      label: Text(fix.mealId == null ? 'See the entries' : 'Open the day'),
                     ),
-                  )
-                else
-                  const SizedBox(height: 16),
+                    if (tidyFixOpensMeal(fix) || tidyFixEditable(fix.type))
+                      TextButton.icon(
+                        onPressed: _busy ? null : () => _correct(fix),
+                        icon: const Icon(Icons.tune, size: 18),
+                        label: const Text('Change the suggestion'),
+                      ),
+                  ],
+                ),
                 if (fix.type == TidyFix.kindType) ...[
                   Text('It was', style: uiText(13, FontWeight.w600, c.mutedForeground)),
                   const SizedBox(height: 6),
@@ -361,7 +391,7 @@ class _FixCard extends ConsumerWidget {
         final c = context.theme.colors;
         final tone = fix.type == TidyFix.rideType
             ? DayTone.ride
-            : fix.type == TidyFix.renameType || fix.type == TidyFix.brandType
+            : fix.type == TidyFix.renameType || fix.type == TidyFix.brandType || fix.type == TidyFix.brandNameType
             ? DayTone.tag
             : DayTone.food;
         Widget label(String text) => Text(text.toUpperCase(), style: uiText(11, FontWeight.w600, c.mutedForeground).copyWith(letterSpacing: 0.6));

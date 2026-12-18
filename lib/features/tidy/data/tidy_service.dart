@@ -14,6 +14,7 @@ import '../../meals/domain/drinks.dart';
 import '../../meals/domain/places.dart';
 import '../../../shared/models/spending_entry.dart';
 import '../../../shared/services/database/repositories/spending_repository.dart';
+import '../domain/brand_in_name.dart';
 import '../domain/tidy_item.dart';
 
 typedef TidyProgress = void Function(int done, int total);
@@ -212,11 +213,38 @@ class TidyService {
         }
       }
     }
-    fixes.insertAll(0, await _renames({for (final m in meals) m.name}));
+    final renames = await _renames({for (final m in meals) m.name});
+    fixes.insertAll(0, renames);
+    fixes.addAll(await _brandsInNames({for (final m in meals) if (!m.placeOnly) m.name}, brands, skip: {for (final f in renames) f.name!}));
     return TidyReport(
       fixes: [for (final f in fixes) if (!skip.contains(f.key)) f],
       flags: [for (final f in flags) if (!skip.contains(f.key)) f],
     );
+  }
+
+  /// Names among [inRange] that start or end with a chain's name (or a
+  /// brand the user's foods have) and say more: the brand comes out of
+  /// the name and onto the food. A name that's only the brand stays.
+  Future<List<TidyFix>> _brandsInNames(Set<String> inRange, Set<String> userBrands, {Set<String> skip = const {}}) async {
+    final db = await _db.database;
+    final counts = {
+      for (final r in await db.rawQuery('SELECT name, COUNT(*) AS n FROM meal_entries GROUP BY name')) r['name'] as String: (r['n'] as num).toInt(),
+    };
+    final known = {...brandNames.keys, ...userBrands};
+    return [
+      for (final name in inRange.difference(skip))
+        if (_brandIn(name, known) case (final to, final brand)) TidyFix.brandName(name: name, to: to, brand: brand, count: counts[name] ?? 1),
+    ];
+  }
+
+  /// [name] without the brand it starts or ends with, and the brand.
+  static (String, String)? _brandIn(String name, Iterable<String> brands) {
+    (String, String)? best;
+    for (final b in brands) {
+      final to = withoutBrand(name, b, also: brandNames[b] ?? const []);
+      if (to != null && (best == null || to.length > best.$1.length)) best = (to, b);
+    }
+    return best;
   }
 
   /// Names among [inRange] that are another name's food: each goes to the
@@ -404,6 +432,9 @@ class TidyService {
     final skip = await dismissed();
     final fixes = <TidyFix>[];
     final branded = <String>{};
+    final counts = {
+      for (final r in await (await _db.database).rawQuery('SELECT name, COUNT(*) AS n FROM meal_entries GROUP BY name')) r['name'] as String: (r['n'] as num).toInt(),
+    };
     for (final m in meals) {
       final a = answers[m.name];
       if (a == null) continue;
@@ -416,8 +447,15 @@ class TidyService {
         fixes.add(TidyFix.kind(mealId: m.id!, name: m.name, date: m.date, kind: kind as String));
       }
       final brand = a['brand'];
-      if (brand is String && brand.trim().isNotEmpty && foods[m.name.toLowerCase()]?.brand == null && branded.add(m.name.toLowerCase())) {
-        fixes.add(TidyFix.brand(name: m.name, brand: brand.trim()));
+      if (brand is String && brand.trim().isNotEmpty && branded.add(m.name.toLowerCase())) {
+        // The brand in the name comes out of it; a name that's only the
+        // brand keeps it, and its food gets the brand.
+        final to = withoutBrand(m.name, brand.trim(), also: brandNames[brand.trim()] ?? const []);
+        if (to != null) {
+          fixes.add(TidyFix.brandName(name: m.name, to: to, brand: brand.trim(), count: counts[m.name] ?? 1));
+        } else if (foods[m.name.toLowerCase()]?.brand == null) {
+          fixes.add(TidyFix.brand(name: m.name, brand: brand.trim()));
+        }
       }
     }
     return [for (final f in fixes) if (!skip.contains(f.key)) f.asGuess()];
@@ -765,32 +803,12 @@ class TidyService {
           await _db.deleteMealEntry(meal.id!);
           applied++;
         case TidyFix.renameType:
-          final from = fix.name!, to = fix.mainName!;
-          final oldFoods = {
-            for (final r in await db.query('meal_entries', columns: ['food_item_id'], where: 'name = ?', whereArgs: [from], distinct: true)) ?r['food_item_id'] as int?,
-          };
-          if (oldFoods.isEmpty && (await db.query('meal_entries', where: 'name = ?', whereArgs: [from], limit: 1)).isEmpty) break;
-          final target = await catalog.findFood(to);
-          final variant = oldFoods.isEmpty ? null : await catalog.foodById(oldFoods.first);
-          // The food keeps what it knows; what only the other name knew
-          // (calories, brand, price) comes along, and that name becomes an
-          // alias, so typing it finds the food.
-          final toId = await catalog.saveFood(FoodItem(
-            name: to,
-            aliases: [if (from.toLowerCase() != to.toLowerCase()) from],
-            kcal: target?.kcal == null ? variant?.kcal : null,
-            kcalSource: target?.kcal == null ? variant?.kcalSource : null,
-            lastPrice: target?.lastPrice == null ? variant?.lastPrice : null,
-            brand: target?.brand == null ? variant?.brand : null,
-          ));
-          await db.transaction((txn) async {
-            await txn.update('meal_entries', {'name': to, 'food_item_id': toId}, where: 'name = ?', whereArgs: [from]);
-            for (final id in oldFoods) {
-              if (id != toId) await _dropUnusedFood(txn, id);
-            }
-          });
-          applied++;
-                case TidyFix.placeType when meal != null && !meal.placeOnly:
+          if (await _rename(fix.name!, fix.mainName!)) applied++;
+        case TidyFix.brandNameType:
+          // The name without its brand, and the brand on the food (one it
+          // already has stays).
+          if (await _rename(fix.name!, fix.mainName!, brand: fix.brand)) applied++;
+        case TidyFix.placeType when meal != null && !meal.placeOnly:
           await db.update('meal_entries', {'place_only': 1}, where: 'id = ?', whereArgs: [meal.id]);
           applied++;
         case TidyFix.sideType when meal != null && !meal.isSide:
@@ -815,6 +833,39 @@ class TidyService {
     }
     progress?.call(ordered.length, ordered.length);
     return applied;
+  }
+
+  /// Every entry named [from] becomes [to]: one food, which keeps what it
+  /// knows and takes what only [from]'s knew (and [brand], when it has
+  /// none); [from] becomes another name for it. False when nothing is
+  /// named [from] any more.
+  Future<bool> _rename(String from, String to, {String? brand}) async {
+    final catalog = CatalogRepository(_db);
+    final db = await _db.database;
+    final oldFoods = {
+      for (final r in await db.query('meal_entries', columns: ['food_item_id'], where: 'name = ?', whereArgs: [from], distinct: true)) ?r['food_item_id'] as int?,
+    };
+    if (oldFoods.isEmpty && (await db.query('meal_entries', where: 'name = ?', whereArgs: [from], limit: 1)).isEmpty) return false;
+    final target = await catalog.findFood(to);
+    final variant = oldFoods.isEmpty ? null : await catalog.foodById(oldFoods.first);
+    // The food keeps what it knows; what only the other name knew
+    // (calories, brand, price) comes along, and that name becomes an
+    // alias, so typing it finds the food.
+    final toId = await catalog.saveFood(FoodItem(
+      name: to,
+      aliases: [if (from.toLowerCase() != to.toLowerCase()) from],
+      kcal: target?.kcal == null ? variant?.kcal : null,
+      kcalSource: target?.kcal == null ? variant?.kcalSource : null,
+      lastPrice: target?.lastPrice == null ? variant?.lastPrice : null,
+      brand: target?.brand == null ? (brand ?? variant?.brand) : null,
+    ));
+    await db.transaction((txn) async {
+      await txn.update('meal_entries', {'name': to, 'food_item_id': toId}, where: 'name = ?', whereArgs: [from]);
+      for (final id in oldFoods) {
+        if (id != toId) await _dropUnusedFood(txn, id);
+      }
+    });
+    return true;
   }
 
   static Future<void> _dropUnusedFood(dynamic txn, int? foodId) async {
