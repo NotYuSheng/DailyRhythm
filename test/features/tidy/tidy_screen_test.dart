@@ -24,6 +24,13 @@ Future<void> tapCheck(WidgetTester tester) async {
   await tester.tap(find.text('Check'));
 }
 
+/// Scrolls [finder] into view and taps it.
+Future<void> tapShown(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+}
+
 /// Scrolls to the part [title] on the list of parts and opens it.
 Future<void> openPart(WidgetTester tester, String title) async {
   await tester.scrollUntilVisible(find.text(title), 200, scrollable: find.byType(Scrollable).first);
@@ -120,12 +127,12 @@ void main() {
     expect(find.text('a drink'), findsOneWidget);
     expect(find.textContaining('\$1.80'), findsOneWidget);
     expect(find.text('Found by a rule'), findsOneWidget);
-    await tester.tap(find.text('Yes, change it'));
+    await tapShown(tester, find.text('A drink'));
     await settle(tester);
     expect((await tester.runAsync(() => db.getMealEntry(teh!)))!.kind, MealKind.drink);
 
     expect(find.text('2 of 2'), findsOneWidget);
-    await tester.tap(find.text('No, it’s right as it is'));
+    await tapShown(tester, find.text('No, it’s right as it is'));
     await settle(tester);
     expect(find.text('All looked over'), findsOneWidget);
     expect(find.textContaining('1 changed'), findsOneWidget);
@@ -306,5 +313,63 @@ void main() {
     Navigator.pop(tester.element(find.text('Wed 14 Oct 2026')));
     await settle(tester);
     expect(find.text('2x Laksa → 3 × Curry Laksa'), findsNothing);
+  });
+
+  testWidgets('the review goes back: a yes can be changed and said again, and a snack made a drink in a tap', (tester) async {
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    final db = await openTestDatabase();
+    addTearDown(closeTestDatabase);
+    tester.view.physicalSize = const Size(360 * 3, 800 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final day = DateTime(2026, 10, 14);
+    final teh = await tester.runAsync(() => db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 10, 14, 9), name: 'Teh Peng', price: 1.8)));
+    final laksa = await tester.runAsync(() => db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 10, 14, 15), name: '2x Laksa')));
+
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(home: TidyScreen(start: day, end: day))));
+    await tester.pumpAndSettle();
+    await tapCheck(tester);
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('Or review all 2 one by one'), 200);
+    await tester.tap(find.text('Or review all 2 one by one'));
+    await settle(tester);
+
+    // Said wrong: a snack, not the drink suggested.
+    await tapShown(tester, find.text('A snack'));
+    await settle(tester);
+    expect((await tester.runAsync(() => db.getMealEntry(teh!)))!.kind, MealKind.snack);
+    expect(find.text('2 of 2'), findsOneWidget);
+    await tapShown(tester, find.text('Yes, change it'));
+    await settle(tester);
+    expect((await tester.runAsync(() => db.getMealEntry(laksa!)))!.quantity, 2);
+    expect(find.text('All looked over'), findsOneWidget);
+
+    // Back over the laksa: correct it and say yes again; the first change is taken back.
+    await tapShown(tester, find.text('Go back over the last one'));
+    await settle(tester);
+    expect(find.textContaining('Changed.'), findsOneWidget);
+    await tapShown(tester, find.text('Change the suggestion'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'How many'), '3');
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tapShown(tester, find.text('Yes, change it to this'));
+    await settle(tester);
+    final l = (await tester.runAsync(() => db.getMealEntry(laksa!)))!;
+    expect((l.name, l.quantity), ('Laksa', 3));
+
+    // And back to the first: a drink after all.
+    await tapShown(tester, find.text('Go back over the last one'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Previous'));
+    await settle(tester);
+    expect(find.text('1 of 2'), findsOneWidget);
+    await tapShown(tester, find.text('A drink'));
+    await settle(tester);
+    expect((await tester.runAsync(() => db.getMealEntry(teh!)))!.kind, MealKind.drink);
+    await tester.tap(find.byTooltip('Next'));
+    await settle(tester);
+    expect(find.text('All looked over'), findsOneWidget);
+    expect(find.textContaining('2 changed'), findsOneWidget);
   });
 }

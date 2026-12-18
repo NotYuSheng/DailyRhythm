@@ -329,6 +329,25 @@ void main() {
     expect((await CatalogRepository(db).foodById(kaya.foodItemId!))!.brand, 'Ya Kun');
     expect(await tidy.apply([const TidyFix.brand(name: 'NTU stars', brand: 'Other')]), 0, reason: 'already has one');
   });
+
+  test('one suggestion applied can be taken back on its own, unless changed since', () async {
+    final chop = await meal('Chicken chop w coleslaw', price: 9);
+    final kopi = await meal('Kopi', hour: 15);
+    final (n, change) = await tidy.applyOne(TidyFix.split(mealId: chop, name: 'Chicken chop w coleslaw', date: day, parts: ['Chicken chop', 'Coleslaw']));
+    expect(n, 1);
+    final (_, kind) = await tidy.applyOne(const TidyFix.kind(mealId: 0, name: 'x', kind: 'snack'));
+    expect(kind.after, isEmpty, reason: 'nothing to change, nothing to take back');
+    expect((await db.getMealEntriesByDate(day)).length, 3);
+    expect(await tidy.takeBack(change), isTrue);
+    final meals = await db.getMealEntriesByDate(day);
+    expect([for (final m in meals) m.name], ['Chicken chop w coleslaw', 'Kopi']);
+    expect((await db.getMealEntry(chop))!.price, 9);
+
+    final (_, snack) = await tidy.applyOne(TidyFix.kind(mealId: kopi, name: 'Kopi', date: day, kind: 'drink'));
+    await db.updateMealEntry((await db.getMealEntry(kopi))!.copyWith(name: 'Kopi O'));
+    expect(await tidy.takeBack(snack), isFalse, reason: 'changed since');
+    expect((await db.getMealEntry(kopi))!.name, 'Kopi O');
+  });
 }
 
 
