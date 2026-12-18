@@ -31,6 +31,7 @@ const releaseNotes = [
       'Activities: a card a group in the new look, the tags you pick most stand out, Save at the top right, and a question when something you usually do on this weekday isn’t ticked.',
       'Fun facts no longer count the garden’s plants.',
       'Tidy up: saying yes to a brand works for foods logged before the food list existed, instead of saying the entry had changed.',
+      'Tidy up: two foods in one name are split into a main with its sides and drinks, each tagged; change any tag, or make another part the main.',
       'Tidy up review: go back to earlier suggestions, correct one you said yes to and say yes again; snacks, drinks and meals are one tap each.',
       'Tidy up: each suggestion’s ⋮ menu lets you change it when it’s nearly right, or see its entries and open their day to fix them yourself.',
       'Tags show how often and when each was last used.',

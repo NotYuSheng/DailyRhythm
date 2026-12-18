@@ -197,7 +197,15 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
                 ),
                 if (answer != null) ...[const SizedBox(height: 8), _AnswerNote(answer)],
                 const SizedBox(height: 16),
-                _FixCard(key: ValueKey((fix.key, fix.label)), fix: fix),
+                _FixCard(
+                  key: ValueKey(fix.key),
+                  fix: fix,
+                  onSplit: _busy
+                      ? null
+                      : (parts, kinds) => setState(
+                          () => _fixes[_index] = TidyFix.split(mealId: fix.mealId!, name: fix.name!, date: fix.date, parts: parts, kinds: kinds),
+                        ),
+                ),
                 if (tidyFixEditable(fix.type) && fix.type != TidyFix.kindType)
                   Align(
                     alignment: Alignment.centerRight,
@@ -303,9 +311,12 @@ class _AnswerNote extends StatelessWidget {
 
 /// One suggestion: the entry as it is, and what would change.
 class _FixCard extends ConsumerWidget {
-  const _FixCard({super.key, required this.fix});
+  const _FixCard({super.key, required this.fix, this.onSplit});
 
   final TidyFix fix;
+
+  /// For two foods in one: the parts retagged (main, side, drink).
+  final void Function(List<String> parts, List<String> kinds)? onSplit;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -375,7 +386,11 @@ class _FixCard extends ConsumerWidget {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text(change, style: uiText(20, FontWeight.w700, tone.ink(context))),
+                    if (fix.type == TidyFix.splitType && onSplit != null) ...[
+                      const SizedBox(height: 4),
+                      SplitPartsEditor(parts: fix.parts, kinds: fix.splitKinds(m?.kind ?? MealKind.meal), onChanged: onSplit!),
+                    ] else
+                      Text(change, style: uiText(20, FontWeight.w700, tone.ink(context))),
                   ],
                 ),
               ),

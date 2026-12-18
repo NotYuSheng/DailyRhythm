@@ -348,6 +348,40 @@ void main() {
     expect(await tidy.takeBack(snack), isFalse, reason: 'changed since');
     expect((await db.getMealEntry(kopi))!.name, 'Kopi O');
   });
+
+  test('the AI splits a name into a main with its sides and drinks, tagged; the tags are kept when applied', () async {
+    final id = await meal('Kaya toast set w kopi', hour: 8);
+    final ai = _FakeAi((user) => jsonEncode([
+          {
+            'kind': 'snack',
+            'parts': [
+              {'name': 'kaya toast', 'kind': 'snack'},
+              {'name': 'soft boiled eggs', 'kind': 'side'},
+              {'name': 'Kopi', 'kind': 'drink'},
+            ],
+            'brand': null,
+          },
+        ]));
+    final split = (await tidy.askAi(ai, day, day)).firstWhere((f) => f.type == TidyFix.splitType);
+    expect(split.kinds, ['snack', 'side', 'drink']);
+    expect(split.label, 'Kaya toast set w kopi → Kaya Toast (snack) + Soft Boiled Eggs + Kopi (drink)');
+
+    // The tags survive a round trip and are what Apply uses.
+    final fixed = TidyFix.split(mealId: id, name: split.name!, date: day, parts: split.parts, kinds: ['snack', 'side', 'drink']);
+    expect(TidyFix.fromJson(fixed.toJson())!.kinds, ['snack', 'side', 'drink']);
+    expect(await tidy.apply([fixed]), 1);
+    final meals = await db.getMealEntriesByDate(day);
+    final main = meals.firstWhere((m) => m.id == id);
+    expect((main.name, main.kind), ('Kaya Toast', 'snack'));
+    expect({for (final m in meals) if (m.sideOf == id) m.name: m.kind}, {'Soft Boiled Eggs': 'snack', 'Kopi': 'drink'});
+  });
+
+  test('a split without tags keeps the meal as logged, drinks by name', () {
+    const f = TidyFix.split(mealId: 1, name: 'x', parts: ['Chicken Rice', 'Teh Peng', 'Egg']);
+    expect(f.splitKinds('meal'), ['meal', 'drink', 'side']);
+    expect(f.label, 'x → Chicken Rice + Teh Peng (drink) + Egg');
+    expect(TidyFix.fromJson({'type': 'split', 'meal': 1, 'name': 'x', 'parts': ['A', 'B'], 'kinds': ['side', 'side']})!.kinds, isEmpty, reason: 'the first must be the main');
+  });
 }
 
 
