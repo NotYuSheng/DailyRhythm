@@ -846,6 +846,20 @@ class DatabaseService {
     return maps.map((map) => MealEntry.fromMap(map)).toList();
   }
 
+  /// Every food entry named one of [names], any case, newest first.
+  Future<List<MealEntry>> mealsNamed(Iterable<String> names) async {
+    final lower = {for (final n in names) n.toLowerCase()}.toList();
+    if (lower.isEmpty) return const [];
+    final db = await database;
+    final maps = await db.query(
+      'meal_entries',
+      where: 'LOWER(name) IN (${List.filled(lower.length, '?').join(', ')})',
+      whereArgs: lower,
+      orderBy: 'date DESC, time DESC, id DESC',
+    );
+    return maps.map(MealEntry.fromMap).toList();
+  }
+
   /// Puts a day's meals in the order of [mealIds], first at the top.
   Future<void> reorderMeals(List<int> mealIds) async {
     final db = await database;

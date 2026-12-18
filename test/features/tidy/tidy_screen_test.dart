@@ -267,4 +267,44 @@ void main() {
     await tester.scrollUntilVisible(find.textContaining('Picked up from your check'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('Picked up from your check'), findsOneWidget);
   });
+
+  testWidgets('a wrong suggestion can be changed, and its entries looked at; one gone since drops it', (tester) async {
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    final db = await openTestDatabase();
+    addTearDown(closeTestDatabase);
+    tester.view.physicalSize = const Size(360 * 3, 800 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final day = DateTime(2026, 10, 14);
+    final laksa = await tester.runAsync(() => db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 10, 14, 15), name: '2x Laksa')));
+
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(home: TidyScreen(start: day, end: day))));
+    await tester.pumpAndSettle();
+    await tapCheck(tester);
+    await settle(tester);
+    await openPart(tester, 'Quantities in the name');
+    expect(find.text('2x Laksa → 2 × Laksa'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Change this suggestion'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Food'), 'Curry Laksa');
+    await tester.enterText(find.widgetWithText(TextField, 'How many'), '3');
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('2x Laksa → 3 × Curry Laksa'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('See the entries'));
+    await settle(tester);
+    expect(find.text('Wed 14 Oct 2026'), findsOneWidget);
+    expect(find.byTooltip('Change this entry'), findsOneWidget);
+    // Fixed by hand while the list is open: the suggestion no longer fits.
+    await tester.runAsync(() => db.deleteMealEntry(laksa!));
+    Navigator.pop(tester.element(find.text('Wed 14 Oct 2026')));
+    await settle(tester);
+    expect(find.text('2x Laksa → 3 × Curry Laksa'), findsNothing);
+  });
 }
