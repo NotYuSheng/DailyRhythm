@@ -1,3 +1,4 @@
+import 'package:daily_rhythm/features/meals/data/food_move.dart';
 import 'package:daily_rhythm/features/tidy/presentation/how_tidy_works.dart';
 import 'package:daily_rhythm/features/meals/data/models/meal_entry.dart';
 import 'package:daily_rhythm/features/meals/presentation/screens/add_meal_screen.dart';
@@ -45,7 +46,7 @@ Future<void> openPart(WidgetTester tester, String title) async {
 
 void main() {
   testWidgets('checks a range, ticks the fixes and applies them, at phone width', (tester) async {
-    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true, FoodMove.doneKey: true});
     final db = await openTestDatabase();
     addTearDown(closeTestDatabase);
     tester.view.physicalSize = const Size(360 * 3, 800 * 3);
@@ -65,19 +66,21 @@ void main() {
     await tester.pumpAndSettle();
     await tapCheck(tester);
     await settle(tester);
-    await openPart(tester, 'Sides logged on their own');
-    await tester.scrollUntilVisible(find.text('Fries → a side of McSpicy'), 200);
-    expect(find.text('Fries → a side of McSpicy'), findsOneWidget);
+    await openPart(tester, 'Part of a meal, logged on its own');
+    await tester.scrollUntilVisible(find.text('Fries → part of McSpicy'), 200);
+    expect(find.text('Fries → part of McSpicy'), findsOneWidget);
     await tester.tap(find.text('Apply 1'));
     await settle(tester);
-    final side = await tester.runAsync(() => db.getMealEntry(fries!));
-    expect(side!.sideOf, burger);
+    // No price of its own: it came in the burger's, so it's on its plate.
+    expect(await tester.runAsync(() => db.getMealEntry(fries!)), isNull);
+    final meal = await tester.runAsync(() => db.getMealEntry(burger!));
+    expect([for (final c in meal!.added) c.side], ['Fries']);
     await tester.scrollUntilVisible(find.text('Nothing to tidy. Nice.'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('Nothing to tidy. Nice.'), findsOneWidget);
   });
 
   testWidgets('a food flagged from its edit screen waits in Tidy up until marked fixed', (tester) async {
-    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true, FoodMove.doneKey: true});
     final db = await openTestDatabase();
     addTearDown(closeTestDatabase);
     tester.view.physicalSize = const Size(360 * 3, 800 * 3);
@@ -123,7 +126,7 @@ void main() {
   });
 
   testWidgets('reviewing one by one: yes changes it at once, no hides it, and the list drops both', (tester) async {
-    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true, FoodMove.doneKey: true});
     final db = await openTestDatabase();
     addTearDown(closeTestDatabase);
     tester.view.physicalSize = const Size(360 * 3, 800 * 3);
@@ -170,7 +173,7 @@ void main() {
   });
 
   testWidgets('a long group shows a page at a time', (tester) async {
-    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true, FoodMove.doneKey: true});
     final db = await openTestDatabase();
     addTearDown(closeTestDatabase);
     tester.view.physicalSize = const Size(360 * 3, 800 * 3);
@@ -205,7 +208,7 @@ void main() {
   });
 
   testWidgets('each part on its own: applying one keeps the others, and back returns to the parts', (tester) async {
-    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true, FoodMove.doneKey: true});
     final db = await openTestDatabase();
     addTearDown(closeTestDatabase);
     tester.view.physicalSize = const Size(360 * 3, 800 * 3);
@@ -247,7 +250,7 @@ void main() {
   });
 
   testWidgets('How it works is open the first time, folded after', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({FoodMove.doneKey: true});
     Widget app() => MaterialApp(
       home: Scaffold(body: SingleChildScrollView(child: const HowTidyWorks())),
     );
@@ -264,7 +267,7 @@ void main() {
   });
 
   testWidgets('look for only some parts; the check is picked up next time; one row a renamed food', (tester) async {
-    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true, FoodMove.doneKey: true});
     final db = await openTestDatabase();
     addTearDown(closeTestDatabase);
     tester.view.physicalSize = const Size(360 * 3, 800 * 3);
@@ -325,7 +328,7 @@ void main() {
   });
 
   testWidgets('a wrong suggestion can be changed, and its entries looked at; one gone since drops it', (tester) async {
-    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true, FoodMove.doneKey: true});
     final db = await openTestDatabase();
     addTearDown(closeTestDatabase);
     tester.view.physicalSize = const Size(360 * 3, 800 * 3);
@@ -375,7 +378,7 @@ void main() {
   });
 
   testWidgets('the review goes back: a yes can be changed and said again, and a snack made a drink in a tap', (tester) async {
-    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true, FoodMove.doneKey: true});
     final db = await openTestDatabase();
     addTearDown(closeTestDatabase);
     tester.view.physicalSize = const Size(360 * 3, 800 * 3);
@@ -417,6 +420,11 @@ void main() {
     await settle(tester);
     await tester.pumpAndSettle();
     expect(find.byType(AddMealScreen), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, '2'),
+      200,
+      scrollable: find.descendant(of: find.byType(AddMealScreen), matching: find.byType(Scrollable)).first,
+    );
     await tester.enterText(find.widgetWithText(TextField, '2'), '3');
     await tester.tap(find.text('Save'));
     await settle(tester);
@@ -441,7 +449,7 @@ void main() {
   });
 
   testWidgets('two foods in one: each part tagged in the review, any made the main', (tester) async {
-    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true, FoodMove.doneKey: true});
     final db = await openTestDatabase();
     addTearDown(closeTestDatabase);
     tester.view.physicalSize = const Size(360 * 3, 800 * 3);
@@ -462,29 +470,26 @@ void main() {
       ),
     );
     await settle(tester);
-    expect(find.text('Main meal'), findsOneWidget);
+    expect(find.text('A meal'), findsWidgets);
     await tapShown(tester, find.byTooltip('Make McSpicy the main'));
     await tester.pumpAndSettle();
-    await tapShown(tester, find.byTooltip('Coke is a drink on its own'));
+    await tapShown(tester, find.byTooltip('Coke had its own price'));
     await tester.pumpAndSettle();
     await tapShown(tester, find.text('Yes, change it'));
     await settle(tester);
     final meals = await tester.runAsync(() => db.getMealEntriesByDate(day));
     final main = meals!.firstWhere((m) => m.id == id);
     expect(main.name, 'McSpicy');
-    expect(
-      {
-        for (final m in meals)
-          if (m.sideOf == id) m.name: m.kind,
-      },
-      {'Fries': 'meal'},
-    );
+    // Fries came in its price, so they're on its plate; the Coke had its
+    // own, so it's a line bought with it.
+    expect([for (final c in main.added) c.side], ['Fries']);
     final coke = meals.firstWhere((m) => m.name == 'Coke');
-    expect((coke.sideOf, coke.kind), (null, 'drink'), reason: 'its own entry');
+    expect((coke.sideOf, coke.kind), (id, 'drink'));
+    expect(meals.length, 2);
   });
 
   testWidgets('one suggestion can be reviewed on its own, and the review opens its day', (tester) async {
-    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true, FoodMove.doneKey: true});
     final db = await openTestDatabase();
     addTearDown(closeTestDatabase);
     tester.view.physicalSize = const Size(360 * 3, 800 * 3);
@@ -516,7 +521,7 @@ void main() {
   });
 
   testWidgets('the same food with the same suggestion is one card: one answer changes every entry', (tester) async {
-    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true, FoodMove.doneKey: true});
     final db = await openTestDatabase();
     addTearDown(closeTestDatabase);
     tester.view.physicalSize = const Size(360 * 3, 800 * 3);

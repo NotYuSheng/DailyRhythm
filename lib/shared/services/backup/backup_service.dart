@@ -1,7 +1,9 @@
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'google_drive_service.dart';
 import '../database/database_service.dart';
 
@@ -21,10 +23,7 @@ class BackupService {
     try {
       // Check if signed in
       if (!_driveService.isSignedIn) {
-        return BackupResult(
-          success: false,
-          message: 'Not signed in to Google Drive',
-        );
+        return BackupResult(success: false, message: 'Not signed in to Google Drive');
       }
 
       // Note: We don't need external storage permissions for Google Drive backup
@@ -32,10 +31,7 @@ class BackupService {
       final dbFile = await _databaseFile();
 
       if (!await dbFile.exists()) {
-        return BackupResult(
-          success: false,
-          message: 'Database file not found',
-        );
+        return BackupResult(success: false, message: 'Database file not found');
       }
 
       final tempDbFile = File('${Directory.systemTemp.path}/dailyrhythm_backup_temp.db');
@@ -47,10 +43,7 @@ class BackupService {
 
         final fileId = await _driveService.uploadBackup(tempDbFile);
         if (fileId == null) {
-          return BackupResult(
-            success: false,
-            message: 'Failed to upload backup',
-          );
+          return BackupResult(success: false, message: 'Failed to upload backup');
         }
 
         // The backup is saved; failing to tidy old ones isn't a failure.
@@ -59,11 +52,7 @@ class BackupService {
         } catch (e) {
           debugPrint('Pruning old backups failed: $e');
         }
-        return BackupResult(
-          success: true,
-          message: 'Backup completed successfully',
-          fileId: fileId,
-        );
+        return BackupResult(success: true, message: 'Backup completed successfully', fileId: fileId);
       } finally {
         // Ensure temp file is cleaned up
         if (await tempDbFile.exists()) {
@@ -72,10 +61,7 @@ class BackupService {
       }
     } catch (e) {
       debugPrint('Backup error: $e');
-      return BackupResult(
-        success: false,
-        message: 'Error during backup: $e',
-      );
+      return BackupResult(success: false, message: 'Error during backup: $e');
     }
   }
 
@@ -84,21 +70,13 @@ class BackupService {
     try {
       // Check if signed in
       if (!_driveService.isSignedIn) {
-        return BackupResult(
-          success: false,
-          message: 'Not signed in to Google Drive',
-        );
+        return BackupResult(success: false, message: 'Not signed in to Google Drive');
       }
 
-      final backupFile = fileId == null
-          ? await _driveService.downloadLatestBackup()
-          : await _driveService.downloadBackup(fileId);
+      final backupFile = fileId == null ? await _driveService.downloadLatestBackup() : await _driveService.downloadBackup(fileId);
 
       if (backupFile == null || !await backupFile.exists()) {
-        return BackupResult(
-          success: false,
-          message: 'No backup found or download failed',
-        );
+        return BackupResult(success: false, message: 'No backup found or download failed');
       }
 
       try {
@@ -109,10 +87,7 @@ class BackupService {
         }
       }
     } catch (e) {
-      return BackupResult(
-        success: false,
-        message: 'Error during restore: $e',
-      );
+      return BackupResult(success: false, message: 'Error during restore: $e');
     }
   }
 
@@ -121,7 +96,6 @@ class BackupService {
   /// The file is checked before anything is replaced, and the current
   /// database is kept as `dailyrhythm_backup_before_restore.db`. If the
   /// restored database fails to open, the previous one is put back.
-  @visibleForTesting
   Future<BackupResult> restoreFromFile(File backupFile) async {
     final problem = await DatabaseService.checkRestorable(backupFile.path);
     if (problem != null) {
@@ -157,16 +131,10 @@ class BackupService {
       } catch (reopen) {
         debugPrint('Reopening after a failed restore failed: $reopen');
       }
-      return BackupResult(
-        success: false,
-        message: hadData ? 'Restore failed and your previous data was kept: $e' : 'Restore failed: $e',
-      );
+      return BackupResult(success: false, message: hadData ? 'Restore failed and your previous data was kept: $e' : 'Restore failed: $e');
     }
 
-    return BackupResult(
-      success: true,
-      message: 'Restore completed successfully. Please restart the app.',
-    );
+    return BackupResult(success: true, message: 'Restore completed successfully. Please restart the app.');
   }
 
   Future<File> _databaseFile() async {
@@ -238,12 +206,7 @@ class BackupService {
       dbSize = await dbFile.length();
     }
 
-    return BackupStats(
-      lastBackupTime: lastBackupTime,
-      autoBackupEnabled: autoBackupEnabled,
-      backupFrequencyDays: frequency,
-      databaseSize: dbSize,
-    );
+    return BackupStats(lastBackupTime: lastBackupTime, autoBackupEnabled: autoBackupEnabled, backupFrequencyDays: frequency, databaseSize: dbSize);
   }
 }
 
@@ -253,11 +216,7 @@ class BackupResult {
   final String message;
   final String? fileId;
 
-  BackupResult({
-    required this.success,
-    required this.message,
-    this.fileId,
-  });
+  BackupResult({required this.success, required this.message, this.fileId});
 }
 
 // Model for backup statistics
@@ -267,12 +226,7 @@ class BackupStats {
   final int backupFrequencyDays;
   final int databaseSize;
 
-  BackupStats({
-    required this.lastBackupTime,
-    required this.autoBackupEnabled,
-    required this.backupFrequencyDays,
-    required this.databaseSize,
-  });
+  BackupStats({required this.lastBackupTime, required this.autoBackupEnabled, required this.backupFrequencyDays, required this.databaseSize});
 
   String get formattedDatabaseSize {
     if (databaseSize < 1024) {

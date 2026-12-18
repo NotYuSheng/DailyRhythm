@@ -136,8 +136,11 @@ void main() {
       await tester.pumpAndSettle();
 
       final before = (await db.getSleepEntryByDate(DateTime(2026, 10, 19)))!;
-      expect((before.sleepTime, before.wakeUpTime, before.napHours, before.tags.join()), (DateTime(2026, 10, 19, 23), DateTime(2026, 10, 19, 6, 40), .5, 'sick'),
-          reason: 'the day before keeps the rest');
+      expect(
+        (before.sleepTime, before.wakeUpTime, before.napHours, before.tags.join()),
+        (DateTime(2026, 10, 19, 23), DateTime(2026, 10, 19, 6, 40), .5, 'sick'),
+        reason: 'the day before keeps the rest',
+      );
       final entry = (await db.getSleepEntryByDate(pastDay))!;
       expect((entry.wakeUpTime, entry.sleepTime, entry.napHours, entry.totalHours), (DateTime(2026, 10, 20, 7), null, .75, 8.0));
     });
@@ -185,8 +188,7 @@ void main() {
     test('bedtime offers rounded times just after now', () {
       String fmt(TimeOfDay t) => '${t.hour}:${t.minute.toString().padLeft(2, '0')}';
       expect(laterTimes(DateTime(2026, 1, 1, 23, 7)).map(fmt), ['23:10', '23:15', '23:30', '23:45']);
-      expect(laterTimes(DateTime(2026, 1, 1, 23, 10)).map(fmt), ['23:15', '23:30', '23:45', '0:00'],
-          reason: 'strictly after now, wrapping past midnight');
+      expect(laterTimes(DateTime(2026, 1, 1, 23, 10)).map(fmt), ['23:15', '23:30', '23:45', '0:00'], reason: 'strictly after now, wrapping past midnight');
       expect(laterTimes(DateTime(2026, 1, 1, 22, 58)).map(fmt), ['23:00', '23:15', '23:30', '23:45']);
     });
 
@@ -208,7 +210,7 @@ void main() {
       }
     }
 
-    testWidgets('a snack is saved as one, and a side goes with its meal', (tester) async {
+    testWidgets('a snack is saved as one, and something bought with a meal goes with it', (tester) async {
       tester.view.physicalSize = const Size(800, 1800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -217,8 +219,8 @@ void main() {
       );
       await tester.pumpWidget(_app(AddMealScreen(sideOf: (await db.getMealEntry(fillet))!)));
       await tester.pumpAndSettle();
-      expect(find.text('Add Side'), findsOneWidget);
-      expect(find.text('A side with McFillet'), findsOneWidget);
+      expect(find.text('Bought With It'), findsOneWidget);
+      expect(find.text('Bought with McFillet'), findsOneWidget);
       await tester.enterText(_field('Meal Name'), 'McWings');
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
@@ -237,7 +239,7 @@ void main() {
       expect((toast.kind, toast.sideOf), (MealKind.snack, null));
     });
 
-    testWidgets('a side came with its meal unless it cost extra, and is from where the meal was', (tester) async {
+    testWidgets('bought with a meal has its own price; what came in the price goes on its plate', (tester) async {
       tester.view.physicalSize = const Size(800, 1800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -246,24 +248,31 @@ void main() {
       );
       await tester.pumpWidget(_app(AddMealScreen(sideOf: (await db.getMealEntry(chop))!)));
       await tester.pumpAndSettle();
-      expect(find.text('From'), findsNothing, reason: 'a side is from where its meal was');
-      expect(find.text('Its cost is in the meal’s price'), findsOneWidget);
-      await tester.enterText(_field('Meal Name'), 'Coleslaw');
-      await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-
-      await tester.pumpWidget(const SizedBox());
-      await tester.pumpWidget(_app(AddMealScreen(sideOf: (await db.getMealEntry(chop))!)));
-      await tester.pumpAndSettle();
+      expect(find.text('From'), findsNothing, reason: 'it is from where its meal was');
+      expect(find.text('Came in the meal’s price? Add it to that meal’s plate instead.'), findsOneWidget);
       await tester.enterText(_field('Meal Name'), 'Extra Egg');
-      await tester.tap(find.text('Paid extra'));
-      await tester.pump();
-      await tester.enterText(_field('Extra cost'), '1');
+      await tester.enterText(_field('Price (optional)'), '1');
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
+      final egg = (await db.getMealEntriesByDate(pastDay)).firstWhere((m) => m.name == 'Extra Egg');
+      expect((egg.sideOf, egg.price, egg.foodSource), (chop, 1.0, FoodSource.foodCourt));
 
-      final sides = {for (final m in await db.getMealEntriesByDate(pastDay)) if (m.sideOf == chop) m.name: (m.price, m.foodSource)};
-      expect(sides, {'Coleslaw': (null, FoodSource.foodCourt), 'Extra Egg': (1.0, FoodSource.foodCourt)});
+      // Coleslaw came in the chop's price: on its plate, not an entry.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_app(AddMealScreen(entry: (await db.getMealEntry(chop))!)));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Add to the plate'));
+      await tester.tap(find.text('Add to the plate'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'What else was on it'), 'coleslaw');
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(InputChip, 'Coleslaw'), findsOneWidget);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final meal = (await db.getMealEntry(chop))!;
+      expect([for (final c in meal.added) c.side], ['Coleslaw']);
+      expect((await db.getMealEntriesByDate(pastDay)).length, 2);
     });
 
     testWidgets('a drink is guessed from its name, alcohol too, and can go with a meal', (tester) async {
@@ -378,7 +387,7 @@ void main() {
       expect(find.widgetWithText(InputChip, 'Less sugar'), findsOneWidget, reason: 'as last time');
     });
 
-    testWidgets('a food logged apart can be made a side of another that day', (tester) async {
+    testWidgets('a food logged apart can be put with another bought with it that day', (tester) async {
       tester.view.physicalSize = const Size(800, 1800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -395,7 +404,7 @@ void main() {
       expect(tester.getTopLeft(fillet7pm).dy, lessThan(tester.getTopLeft(_field('Qty')).dy));
       await tester.tap(fillet7pm);
       await tester.pump();
-      expect(find.text('A side of McFillet. Pick A meal or A snack above to make it its own again.'), findsOneWidget);
+      expect(find.text('Bought with McFillet. Pick A meal or A snack above to make it its own again.'), findsOneWidget);
       await tester.pump();
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
@@ -406,8 +415,8 @@ void main() {
       await tester.pumpWidget(const SizedBox()); // Save popped the last screen
       await tester.pumpWidget(_app(AddMealScreen(entry: (await db.getMealEntry(fillet))!)));
       await tester.pumpAndSettle();
-      expect(find.text('Or a side that came with'), findsNothing);
-      expect(find.text('It has sides of its own, so it can’t be a side.'), findsOneWidget);
+      expect(find.text('Or bought with'), findsNothing);
+      expect(find.text('Other things were bought with it, so it starts its own sitting.'), findsOneWidget);
     });
 
     testWidgets('a new meal has no time unless one is added; a time can be taken off', (tester) async {
@@ -600,10 +609,12 @@ void main() {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(ProviderScope(
-        overrides: [calorieLookupProvider.overrideWithValue(_FakeLookup())],
-        child: MaterialApp(home: AddMealScreen(date: pastDay)),
-      ));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [calorieLookupProvider.overrideWithValue(_FakeLookup())],
+          child: MaterialApp(home: AddMealScreen(date: pastDay)),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.enterText(_field('Meal Name'), 'Maggi');
       await tester.pumpAndSettle();
@@ -662,13 +673,20 @@ void main() {
     });
 
     testWidgets('an imported meal can move to events & gifts', (tester) async {
-      await db.createMealEntry(MealEntry(
-          date: pastDay, time: DateTime(2026, 10, 20, 12), name: 'Farewell hotpot', price: 64.5, rawText: 'farewell hotpot 64.50', timeKnown: false));
+      await db.createMealEntry(
+        MealEntry(date: pastDay, time: DateTime(2026, 10, 20, 12), name: 'Farewell hotpot', price: 64.5, rawText: 'farewell hotpot 64.50', timeKnown: false),
+      );
       final meal = (await db.getMealEntriesByDate(pastDay)).single;
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(_app(Navigator(onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => AddMealScreen(entry: meal)))));
+      await tester.pumpWidget(
+        _app(
+          Navigator(
+            onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => AddMealScreen(entry: meal)),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Not a meal: move to events & gifts'));
       await tester.pumpAndSettle();
@@ -677,8 +695,11 @@ void main() {
       expect(find.text('Edit event or gift'), findsOneWidget);
       expect(await db.getMealEntriesByDate(pastDay), isEmpty);
       final moved = (await SpendingRepository(db).forDay(pastDay)).single;
-      expect((moved.label, moved.amount, moved.rawText, moved.time), ('Farewell hotpot', 64.5, 'farewell hotpot 64.50', null),
-          reason: 'an imported placeholder time is not passed on');
+      expect(
+        (moved.label, moved.amount, moved.rawText, moved.time),
+        ('Farewell hotpot', 64.5, 'farewell hotpot 64.50', null),
+        reason: 'an imported placeholder time is not passed on',
+      );
 
       await tester.tap(find.widgetWithText(ChoiceChip, 'Gift'));
       await tester.tap(find.text('Save'));
@@ -799,16 +820,30 @@ void main() {
       final pushups = await catalog.saveExercise(ExerciseItem(name: 'Push Ups', aliases: ['pushups']));
       final run = await catalog.saveExercise(ExerciseItem(name: 'Run', category: ExerciseItem.cardio));
       for (final d in [17, 18, 19]) {
-        await db.createExerciseEntry(ExerciseEntry(
-          date: DateTime(2026, 10, d), timestamp: DateTime(2026, 10, d, 19), type: ExerciseType.weightLifting,
-          exerciseName: 'Push Ups', equipmentType: EquipmentType.bodyweight, reps: 20 + d - 17, sets: 3,
-          exerciseItemId: pushups,
-        ));
+        await db.createExerciseEntry(
+          ExerciseEntry(
+            date: DateTime(2026, 10, d),
+            timestamp: DateTime(2026, 10, d, 19),
+            type: ExerciseType.weightLifting,
+            exerciseName: 'Push Ups',
+            equipmentType: EquipmentType.bodyweight,
+            reps: 20 + d - 17,
+            sets: 3,
+            exerciseItemId: pushups,
+          ),
+        );
       }
-      await db.createExerciseEntry(ExerciseEntry(
-        date: DateTime(2026, 10, 18), timestamp: DateTime(2026, 10, 18, 7), type: ExerciseType.run,
-        runType: RunType.flat, distance: 5.2, duration: const Duration(minutes: 31), exerciseItemId: run,
-      ));
+      await db.createExerciseEntry(
+        ExerciseEntry(
+          date: DateTime(2026, 10, 18),
+          timestamp: DateTime(2026, 10, 18, 7),
+          type: ExerciseType.run,
+          runType: RunType.flat,
+          distance: 5.2,
+          duration: const Duration(minutes: 31),
+          exerciseItemId: run,
+        ),
+      );
     }
 
     testWidgets('a usual exercise is one tap plus Save, prefilled from last time', (tester) async {
@@ -885,10 +920,18 @@ void main() {
 
     testWidgets('a usual exercise starts at how hard it felt last time', (tester) async {
       final run = await CatalogRepository(db).saveExercise(ExerciseItem(name: 'Run', category: ExerciseItem.cardio));
-      await db.createExerciseEntry(ExerciseEntry(
-        date: DateTime(2026, 10, 18), timestamp: DateTime(2026, 10, 18, 7), type: ExerciseType.run,
-        runType: RunType.flat, distance: 5, duration: const Duration(minutes: 30), exerciseItemId: run, rpe: 6,
-      ));
+      await db.createExerciseEntry(
+        ExerciseEntry(
+          date: DateTime(2026, 10, 18),
+          timestamp: DateTime(2026, 10, 18, 7),
+          type: ExerciseType.run,
+          runType: RunType.flat,
+          distance: 5,
+          duration: const Duration(minutes: 30),
+          exerciseItemId: run,
+          rpe: 6,
+        ),
+      );
       tester.view.physicalSize = const Size(800, 1800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -978,11 +1021,20 @@ void main() {
 
     testWidgets('editing keeps an imported entry\'s catalog link', (tester) async {
       final bench = await CatalogRepository(db).saveExercise(ExerciseItem(name: 'Bench Press'));
-      await db.createExerciseEntry(ExerciseEntry(
-        date: pastDay, timestamp: DateTime(2026, 10, 20, 19), type: ExerciseType.weightLifting,
-        exerciseName: 'chest day', equipmentType: EquipmentType.barbell, reps: 8, weight: 60, sets: 3,
-        exerciseItemId: bench, rawText: 'chest day 3x8 60kg',
-      ));
+      await db.createExerciseEntry(
+        ExerciseEntry(
+          date: pastDay,
+          timestamp: DateTime(2026, 10, 20, 19),
+          type: ExerciseType.weightLifting,
+          exerciseName: 'chest day',
+          equipmentType: EquipmentType.barbell,
+          reps: 8,
+          weight: 60,
+          sets: 3,
+          exerciseItemId: bench,
+          rawText: 'chest day 3x8 60kg',
+        ),
+      );
       final entry = (await db.getAllExerciseEntries()).single;
       await tester.pumpWidget(_app(AddExerciseScreen(entry: entry)));
       await tester.pumpAndSettle();
@@ -1036,13 +1088,9 @@ void main() {
     });
 
     testWidgets('editing a past entry does not move it to today', (tester) async {
-      await db.createExerciseEntry(ExerciseEntry(
-        date: pastDay,
-        timestamp: DateTime(2026, 10, 20, 19),
-        type: ExerciseType.run,
-        runType: RunType.flat,
-        distance: 5,
-      ));
+      await db.createExerciseEntry(
+        ExerciseEntry(date: pastDay, timestamp: DateTime(2026, 10, 20, 19), type: ExerciseType.run, runType: RunType.flat, distance: 5),
+      );
       final entry = (await db.getAllExerciseEntries()).single;
 
       await tester.pumpWidget(_app(AddExerciseScreen(entry: entry)));
@@ -1063,12 +1111,14 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await openTestDatabase();
     addTearDown(closeTestDatabase);
-    await tester.pumpWidget(ProviderScope(
-      overrides: [
-        foodSpellingProvider.overrideWith((ref) async => FoodSpelling(FoodSpelling.countWords(['Chicken, roasted', 'Rice, white']))),
-      ],
-      child: MaterialApp(home: AddMealScreen(date: DateTime(2026, 10, 20))),
-    ));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          foodSpellingProvider.overrideWith((ref) async => FoodSpelling(FoodSpelling.countWords(['Chicken, roasted', 'Rice, white']))),
+        ],
+        child: MaterialApp(home: AddMealScreen(date: DateTime(2026, 10, 20))),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.enterText(_field('Meal Name'), 'Chiken rice');
     await tester.pump();
@@ -1082,16 +1132,18 @@ void main() {
 
 void _barcodeTests() {
   testWidgets('a barcode fills the name, brand and a serving\'s calories; an unknown one says so', (tester) async {
-      tester.view.physicalSize = const Size(800, 2400);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
     await openTestDatabase();
     addTearDown(closeTestDatabase);
-    await tester.pumpWidget(ProviderScope(
-      overrides: [calorieLookupProvider.overrideWithValue(_FakeLookup())],
-      child: MaterialApp(home: AddMealScreen(date: DateTime(2026, 10, 20))),
-    ));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [calorieLookupProvider.overrideWithValue(_FakeLookup())],
+        child: MaterialApp(home: AddMealScreen(date: DateTime(2026, 10, 20))),
+      ),
+    );
     await tester.pumpAndSettle();
     // No camera in tests (desktop): the number is typed.
     await tester.ensureVisible(find.text('Barcode'));
@@ -1117,8 +1169,7 @@ void _barcodeTests() {
 
 class _FakeLookup implements CalorieLookup {
   @override
-  Future<List<CalorieMatch>> search(String query) async =>
-      [const CalorieMatch(name: 'Fried noodles', kcal: 510, basis: 'serving', source: 'off')];
+  Future<List<CalorieMatch>> search(String query) async => [const CalorieMatch(name: 'Fried noodles', kcal: 510, basis: 'serving', source: 'off')];
 
   @override
   Future<CalorieMatch?> byBarcode(String code) async =>

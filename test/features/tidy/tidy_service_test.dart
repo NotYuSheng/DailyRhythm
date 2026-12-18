@@ -97,12 +97,13 @@ void main() {
     expect(await tidy.apply(fixes), 5, reason: 'Coleslaw is made by the split, before its brand');
 
     final meals = await db.getMealEntriesByDate(day);
+    // What came in a meal's price is on its plate.
     final main = meals.firstWhere((m) => m.id == chop);
-    final side = meals.firstWhere((m) => m.sideOf == chop);
-    expect((main.name, main.price, side.name, side.price), ('Chicken Chop', 9.0, 'Coleslaw', null));
+    expect((main.name, main.price), ('Chicken Chop', 9.0));
+    expect([for (final c in main.added) c.side], ['Coleslaw']);
     expect(meals.firstWhere((m) => m.id == kopi).kind, MealKind.snack);
-    final w = meals.firstWhere((m) => m.id == wings);
-    expect((w.sideOf, w.time), (burger, DateTime(2026, 10, 14, 19)));
+    expect(meals.where((m) => m.id == wings), isEmpty);
+    expect([for (final c in meals.firstWhere((m) => m.id == burger).added) c.side], ['McWings']);
     expect((await CatalogRepository(db).findFood('McSpicy'))!.brand, 'McDonald’s');
     expect(await CatalogRepository(db).findFood('Chicken chop w coleslaw'), isNull, reason: 'the old food goes');
   });
@@ -146,7 +147,7 @@ void main() {
     await db.setMealFlag(id, null);
     expect(await db.flaggedMeals(), isEmpty);
   });
-  test('a meal with its drink in the name splits off the drink, which stays a drink', () async {
+  test('a meal with its drink in the name: the drink goes on its plate', () async {
     final fish = await meal('Fillet o fish with milo', price: 6.1);
     await meal('Fish and chips with coke', hour: 19);
     await meal('Teh Peng', hour: 15);
@@ -162,18 +163,23 @@ void main() {
     );
     await tidy.apply(fixes);
     final rows = await db.getMealEntriesByDate(day);
-    final milo = rows.firstWhere((m) => m.name == 'Milo');
-    expect((milo.sideOf, milo.kind), (fish, MealKind.drink));
-    expect((await db.getMealEntry(fish))!.kind, MealKind.meal);
+    // In the meal's price, so on its plate.
+    expect(rows.where((m) => m.name == 'Milo'), isEmpty);
+    final saved = (await db.getMealEntry(fish))!;
+    expect(saved.kind, MealKind.meal);
+    expect([for (final c in saved.added) c.side], ['Milo']);
   });
 
-  test('a drink logged on its own joins its meal as a drink', () async {
+  test('a drink logged on its own joins its meal: on its plate with no price, bought with it with one', () async {
     final burger = await meal('Fillet o fish');
     final milo = await meal('Milo', minute: 2);
-    final fixes = (await tidy.check(day, day)).fixes;
-    await tidy.apply(fixes);
-    final saved = (await db.getMealEntry(milo))!;
-    expect((saved.sideOf, saved.kind), (burger, MealKind.drink));
+    final nasi = await meal('Nasi lemak', hour: 19);
+    final kopi = await meal('Coke', hour: 19, minute: 3, price: 1.6);
+    await tidy.apply((await tidy.check(day, day)).fixes);
+    expect(await db.getMealEntry(milo), isNull);
+    expect([for (final c in (await db.getMealEntry(burger))!.added) c.side], ['Milo']);
+    final saved = (await db.getMealEntry(kopi))!;
+    expect((saved.sideOf, saved.kind, saved.price), (nasi, MealKind.drink, 1.6));
   });
 
   test('asking the AI logs each batch as it goes, and stops when asked', () async {
@@ -398,7 +404,7 @@ void main() {
     expect(n, 1);
     final (_, kind) = await tidy.applyOne(const TidyFix.kind(mealId: 0, name: 'x', kind: 'snack'));
     expect(kind.after, isEmpty, reason: 'nothing to change, nothing to take back');
-    expect((await db.getMealEntriesByDate(day)).length, 3);
+    expect((await db.getMealEntriesByDate(day)).length, 2, reason: 'coleslaw is on the plate');
     expect(await tidy.takeBack(change), isTrue);
     final meals = await db.getMealEntriesByDate(day);
     expect([for (final m in meals) m.name], ['Chicken chop w coleslaw', 'Kopi']);
@@ -436,13 +442,9 @@ void main() {
     final meals = await db.getMealEntriesByDate(day);
     final main = meals.firstWhere((m) => m.id == id);
     expect((main.name, main.kind), ('Kaya Toast', 'snack'));
-    expect(
-      {
-        for (final m in meals)
-          if (m.sideOf == id) m.name: m.kind,
-      },
-      {'Soft Boiled Eggs': 'snack', 'Kopi': 'drink'},
-    );
+    // One name, one price: its side and its drink came in it.
+    expect([for (final c in main.added) c.side], ['Soft Boiled Eggs', 'Kopi']);
+    expect(meals.length, 1);
   });
 
   test('a split without tags keeps the meal as logged, drinks by name', () {
@@ -496,26 +498,7 @@ void main() {
     expect(fixes.where((f) => f.type == TidyFix.brandType).single.name, 'Curry puff', reason: 'no brand in that name: the food gets it');
   });
 
-  test('a food logged as different kinds: the odd ones go to the kind it usually is', () async {
-    for (var h = 8; h < 12; h++) {
-      await db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 10, 14, h), name: 'Popiah', kind: 'snack'));
-    }
-    final odd = await meal('popiah', hour: 15);
-    await meal('Laksa', hour: 12);
-    await db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 10, 14, 13), name: 'Kueh', kind: 'snack'));
-    await meal('Kueh', hour: 14);
-    final mixed = (await tidy.check(day, day)).fixes.where((f) => f.mixed).toList();
-    expect(
-      [for (final f in mixed) (f.mealId, f.kind, f.note)],
-      [(odd, 'snack', 'Usually a snack: 4 of 5 times')],
-      reason: 'Kueh is half and half: no usual kind',
-    );
-    final round = TidyFix.fromJson(mixed.single.toJson())!;
-    expect((round.mixed, round.note), (true, 'Usually a snack: 4 of 5 times'));
-    expect(TidyFix.together([...mixed, ...mixed.map((f) => f.onEntry(f))]).length, 1);
-  });
-
-  test('a part of a split can be its own entry, not a side', () async {
+  test('a part of a split bought on its own is a line in the same sitting', () async {
     final id = await meal('Chicken rice, kopi and curry puff', hour: 12);
     final f = TidyFix.split(
       mealId: id,
@@ -529,8 +512,8 @@ void main() {
     expect(await tidy.apply([f]), 1);
     final meals = await db.getMealEntriesByDate(day);
     final puff = meals.firstWhere((m) => m.name == 'Curry Puff');
-    expect((puff.sideOf, puff.kind), (null, 'snack'));
-    expect(meals.firstWhere((m) => m.name == 'Kopi').sideOf, id);
+    expect((puff.sideOf, puff.kind), (id, 'meal'));
+    expect([for (final c in meals.firstWhere((m) => m.id == id).added) c.side], ['Kopi']);
   });
 }
 

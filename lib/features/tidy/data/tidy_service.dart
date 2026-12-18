@@ -11,6 +11,7 @@ import '../../ai/data/ai_client.dart';
 import '../../meals/data/models/food_item.dart';
 import '../../meals/data/models/meal_entry.dart';
 import '../../meals/domain/drinks.dart';
+import '../../meals/domain/plate.dart';
 import '../../meals/domain/places.dart';
 import '../../../shared/models/spending_entry.dart';
 import '../../../shared/services/database/repositories/spending_repository.dart';
@@ -234,11 +235,9 @@ class TidyService {
         }
       }
     }
-    final taken = {for (final f in fixes) f.key};
-    fixes.addAll([
-      for (final f in await _mixedKinds(meals))
-        if (!taken.contains(f.key)) f,
-    ]);
+    // Meal or snack is the sitting's, so a food can be either; whether
+    // it's a drink is the food's. Foods logged as both are settled by the
+    // move to the new model (docs/adr/0001-what-a-food-entry-is.rst).
     final renames = await _renames({for (final m in meals) m.name});
     fixes.insertAll(0, renames);
     fixes.addAll(
@@ -261,33 +260,6 @@ class TidyService {
           if (!skip.contains(f.key)) f,
       ],
     );
-  }
-
-  /// A food logged as different kinds (a drink mostly, a snack now and
-  /// then): the odd ones among [inRange] to the kind it usually is, when
-  /// one kind is at least 60% of 3 or more times. Sides go by their meal,
-  /// so only meals on their own count.
-  Future<List<TidyFix>> _mixedKinds(List<MealEntry> inRange) async {
-    final db = await _db.database;
-    final byName = <String, Map<String, int>>{};
-    for (final r in await db.rawQuery(
-      'SELECT LOWER(TRIM(name)) AS n, kind, COUNT(*) AS c FROM meal_entries WHERE side_of IS NULL AND place_only = 0 GROUP BY n, kind',
-    )) {
-      (byName[r['n'] as String] ??= {})[r['kind'] as String? ?? MealKind.meal] = (r['c'] as num).toInt();
-    }
-    final usual = <String, (String, int, int)>{};
-    for (final MapEntry(key: name, value: kinds) in byName.entries) {
-      if (kinds.length < 2) continue;
-      final total = kinds.values.fold(0, (a, b) => a + b);
-      final top = kinds.entries.reduce((a, b) => a.value >= b.value ? a : b);
-      if (total >= 3 && top.value / total >= 0.6) usual[name] = (top.key, top.value, total);
-    }
-    return [
-      for (final m in inRange)
-        if (!m.isSide && !m.placeOnly)
-          if (usual[m.name.trim().toLowerCase()] case (final kind, final n, final total) when m.kind != kind)
-            TidyFix.kind(mealId: m.id!, name: m.name, date: m.date, kind: kind, mixed: true, note: 'Usually a $kind: $n of $total times'),
-    ];
   }
 
   /// Names among [inRange] that start or end with a chain's name (or a
@@ -831,16 +803,28 @@ class TidyService {
           }
           if (branded) applied++;
         case TidyFix.kindType when meal != null && (!meal.isSide || fix.kind == MealKind.drink):
-          fix.kind == MealKind.drink
-              ? await db.update('meal_entries', {'kind': fix.kind, 'alcohol': Drinks.isAlcohol(meal.name) ? 1 : 0}, where: 'id = ?', whereArgs: [meal.id])
-              : await db.update('meal_entries', {'kind': fix.kind}, where: "id = ? OR (side_of = ? AND kind != 'drink')", whereArgs: [meal.id, meal.id]);
+          // A drink is the food's, for all its entries.
+          final food = meal.foodItemId ?? await catalog.saveFood(FoodItem(name: meal.name));
+          if (meal.foodItemId == null) await db.update('meal_entries', {'food_item_id': food}, where: 'id = ?', whereArgs: [meal.id]);
+          if (fix.kind == MealKind.drink) {
+            await catalog.setDrink(food, drink: true, alcohol: Drinks.isAlcohol(meal.name));
+          } else {
+            if (meal.isDrink) await catalog.setDrink(food, drink: false);
+            await db.update('meal_entries', {'kind': fix.kind}, where: "id = ? OR (side_of = ? AND kind != 'drink')", whereArgs: [meal.id, meal.id]);
+          }
           applied++;
         case TidyFix.splitType when meal != null && !meal.isSide:
           // Foods first: the catalog has its own transactions.
           final foodIds = [for (final part in fix.parts) await catalog.saveFood(FoodItem(name: part))];
           final kinds = fix.splitKinds(meal.kind);
           final mainKind = kinds.first;
+          final kcal = await catalog.foodCalories();
           await db.transaction((txn) async {
+            // What came in its price goes on its plate, with its calories.
+            final plate = [
+              for (final (j, part) in fix.parts.indexed.skip(1))
+                if (TidyFix.onPlate(kinds[j])) PlateChange.added(tidyName(part), kcal: kcal[foodIds[j]]),
+            ];
             await txn.update(
               'meal_entries',
               {
@@ -848,11 +832,13 @@ class TidyService {
                 'food_item_id': foodIds.first,
                 'kind': mainKind,
                 if (mainKind == MealKind.drink) 'alcohol': Drinks.isAlcohol(fix.parts.first) ? 1 : 0,
+                if (plate.isNotEmpty) 'changes': Plate.encodeChanges([...meal.changes, ...plate], meal.mods),
               },
               where: 'id = ?',
               whereArgs: [meal.id],
             );
             for (final (j, part) in fix.parts.indexed.skip(1)) {
+              if (TidyFix.onPlate(kinds[j])) continue;
               final food = foodIds[j];
               await txn.insert(
                 'meal_entries',
@@ -864,11 +850,15 @@ class TidyService {
                   foodItemId: food,
                   currency: meal.currency,
                   timeKnown: meal.timeKnown,
-                  // A drink stays a drink; a side is what its meal is; a part
-                  // on its own is its own kind, at the same time, not a side.
-                  kind: TidyFix.ownKind(kinds[j]) ?? (kinds[j] == MealKind.drink ? MealKind.drink : mainKind),
-                  alcohol: (kinds[j] == MealKind.drink || TidyFix.ownKind(kinds[j]) == MealKind.drink) && Drinks.isAlcohol(part),
-                  sideOf: TidyFix.ownKind(kinds[j]) == null ? meal.id : null,
+                  // Bought with it: a line in the same sitting, a drink or
+                  // the sitting's food.
+                  kind: TidyFix.ownKind(kinds[j]) == MealKind.drink || Drinks.isDrink(part)
+                      ? MealKind.drink
+                      : mainKind == MealKind.drink
+                      ? MealKind.meal
+                      : mainKind,
+                  alcohol: (TidyFix.ownKind(kinds[j]) == MealKind.drink || Drinks.isDrink(part)) && Drinks.isAlcohol(part),
+                  sideOf: meal.id,
                 ).toMap())..remove('id'),
               );
             }
@@ -910,6 +900,19 @@ class TidyService {
           final main = await db.query('meal_entries', where: 'id = ? AND side_of IS NULL', whereArgs: [fix.mainId]);
           if (main.isEmpty) break;
           final m = MealEntry.fromMap(main.single);
+          // No price of its own: it came in the meal's price, so it goes on
+          // that meal's plate, with its calories.
+          if (meal.price == null && !meal.flagged && meal.notes == null) {
+            final kcal = meal.caloriesWith(await catalog.foodCalories());
+            await db.transaction((txn) async {
+              final plate = [...m.changes, PlateChange.added(meal.name, count: meal.quantity, kcal: kcal)];
+              await txn.update('meal_entries', {'changes': Plate.encodeChanges(plate, m.mods)}, where: 'id = ?', whereArgs: [m.id]);
+              await txn.delete('meal_entries', where: 'id = ?', whereArgs: [meal.id]);
+              await _dropUnusedFood(txn, meal.foodItemId);
+            });
+            applied++;
+            break;
+          }
           await db.update(
             'meal_entries',
             {

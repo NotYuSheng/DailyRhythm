@@ -25,6 +25,8 @@ import '../data/tidy_service.dart';
 import '../../meals/data/models/meal_entry.dart';
 import '../domain/tidy_item.dart';
 import 'fix_editor.dart';
+import '../../meals/data/food_move.dart';
+import '../../meals/presentation/screens/food_move_screen.dart';
 import 'entries_sheet.dart';
 import 'how_tidy_works.dart';
 import 'tidy_review_screen.dart';
@@ -55,6 +57,9 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
   late _Range _range;
   late bool _askAi = widget.askAi;
   String? _progress;
+
+  /// Whether food has moved to the new model; until then it's offered.
+  bool _moved = true;
   TidyReport? _report;
   final _picked = <String>{};
 
@@ -101,7 +106,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     TidyFix.kindType: 'Snacks & drinks',
     _mixed: 'Mixed kinds',
     TidyFix.splitType: 'Several in one',
-    TidyFix.sideType: 'Sides',
+    TidyFix.sideType: 'Part of a meal',
     TidyFix.quantityType: 'Quantities',
     TidyFix.placeType: 'Just a place',
     TidyFix.brandType: 'Brands',
@@ -314,6 +319,9 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
   void initState() {
     super.initState();
     _loadFlagged();
+    FoodMove.done().then((moved) {
+      if (mounted && !moved) setState(() => _moved = false);
+    });
     if (widget.start != null) {
       _start = dayOf(widget.start!);
       _end = dayOf(widget.end ?? DateTime.now());
@@ -815,6 +823,32 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     final rows = _part != null && report != null
         ? <Widget>[]
         : <Widget>[
+            if (!_moved) ...[
+              UiCard(
+                title: 'A new way to log food',
+                children: [
+                  Text(
+                    'One entry for each thing you paid for, what came in its price on its plate, and drinks as drinks. See what would change before anything does.',
+                    style: uiText(13, FontWeight.w400, c.mutedForeground),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilledButton.tonal(
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const FoodMoveScreen()));
+                              final moved = await FoodMove.done();
+                              if (mounted) setState(() => _moved = moved);
+                            },
+                      child: const Text('See what changes'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
             const HowTidyWorks(),
             const SizedBox(height: 12),
             UiCard(

@@ -27,7 +27,9 @@ Future<TidyChange?> applyAndOpenMeal(BuildContext context, DatabaseService db, T
   if (!context.mounted) return null;
   if (entry == null) {
     if (applied > 0) await service.takeBack(change);
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('That entry has changed since, so it can’t be changed this way.')));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('That entry has changed since, so it can’t be changed this way.')));
+    }
     return null;
   }
   final saved = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => AddMealScreen(entry: entry)));
@@ -38,7 +40,8 @@ Future<TidyChange?> applyAndOpenMeal(BuildContext context, DatabaseService db, T
 
 /// Whether a suggestion of [type] has something to correct: a ride or a
 /// side is only yes or no.
-bool tidyFixEditable(String type) => const {TidyFix.brandType, TidyFix.renameType, TidyFix.brandNameType, TidyFix.splitType, TidyFix.quantityType, TidyFix.kindType}.contains(type);
+bool tidyFixEditable(String type) =>
+    const {TidyFix.brandType, TidyFix.renameType, TidyFix.brandNameType, TidyFix.splitType, TidyFix.quantityType, TidyFix.kindType}.contains(type);
 
 /// Asks for a correction to [fixes] (one suggestion, or a group of renames
 /// to one name): another brand, name, split, amount or kind. Returns the
@@ -290,17 +293,16 @@ class SplitPartsEditor extends StatelessWidget {
                   spacing: 6,
                   runSpacing: 4,
                   children: i == 0
-                      ? [for (final k in MealKind.all) chip('Main $k', kinds.first == k, () => _set(0, k), tooltip: '$p is the main $k')]
+                      ? [for (final k in MealKind.all) chip('A $k', kinds.first == k, () => _set(0, k), tooltip: '$p is a $k')]
                       : [
-                          chip('Side', kinds[i] == TidyFix.sidePart, () => _set(i, TidyFix.sidePart), tooltip: '$p is a side'),
-                          chip('Its drink', kinds[i] == MealKind.drink, () => _set(i, MealKind.drink), tooltip: '$p is a drink with it'),
-                          for (final k in MealKind.all)
-                            chip(
-                              'Own $k',
-                              kinds[i] == '${TidyFix.ownPrefix}$k',
-                              () => _set(i, '${TidyFix.ownPrefix}$k'),
-                              tooltip: '$p is a $k on its own',
-                            ),
+                          chip('On the plate', TidyFix.onPlate(kinds[i]), () => _set(i, TidyFix.sidePart), tooltip: '$p came in its price'),
+                          chip(
+                            'Bought with it',
+                            !TidyFix.onPlate(kinds[i]),
+                            () =>
+                                _set(i, '${TidyFix.ownPrefix}${Drinks.isDrink(p) ? MealKind.drink : MealKind.of(TidyFix.ownKind(kinds.first) ?? kinds.first)}'),
+                            tooltip: '$p had its own price',
+                          ),
                           ActionChip(
                             label: const Text('Make main'),
                             tooltip: 'Make $p the main',
