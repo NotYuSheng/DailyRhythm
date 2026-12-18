@@ -12,6 +12,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'package:forui/forui.dart';
 
+import '../../today/presentation/today_screen.dart';
 import '../../../shared/widgets/ui/ui.dart';
 import '../../../shared/widgets/ui/when_pills.dart';
 import '../../garden/presentation/garden_style.dart';
@@ -431,7 +432,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
           ..clear()
           ..addAll([
             for (final f in report.fixes)
-              if (!f.guess && !f.mixed && f.type != TidyFix.renameType && f.type != TidyFix.brandNameType && f.type != TidyFix.rideType) f.key,
+              if (!f.askFirst) f.key,
           ]);
       }
     });
@@ -573,13 +574,17 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     });
   }
 
-  /// The entries a suggestion is about, to look at or fix by hand: each
-  /// opens its day, or the entry itself. Suggestions whose entries are gone
+  /// The entries a suggestion is about, to look at or fix by hand: one
+  /// entry opens its day; several are listed, each opening its day or the
+  /// entry itself. Suggestions whose entries are gone
   /// or renamed since go too, as they no longer fit.
   Future<void> _showEntries(List<TidyFix> fixes) async {
     final db = ref.read(databaseProvider);
     Future<List<MealEntry>> load() async {
-      final byName = [for (final f in fixes) if (f.mealId == null) f.name!];
+      final byName = [
+        for (final f in fixes)
+          if (f.mealId == null) f.name!,
+      ];
       return [
         ...await db.mealsNamed(byName),
         for (final f in fixes)
@@ -590,12 +595,16 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     final entries = await load();
     if (!mounted) return;
     final title = {for (final f in fixes) f.name!}.join(', ');
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheet) => TidyEntriesSheet(title: title, entries: entries),
-    );
+    if (entries.length == 1 && fixes.every((f) => f.mealId != null)) {
+      await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => TodayScreen(day: entries.single.date)));
+    } else {
+      await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (sheet) => TidyEntriesSheet(title: title, entries: entries),
+      );
+    }
     if (!mounted) return;
     final left = await load();
     final stale = {
@@ -612,7 +621,13 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     if (stale.isEmpty || r == null || !mounted) return;
     setState(() {
       _picked.removeAll(stale);
-      _report = TidyReport(fixes: [for (final f in r.fixes) if (!stale.contains(f.key)) f], flags: r.flags);
+      _report = TidyReport(
+        fixes: [
+          for (final f in r.fixes)
+            if (!stale.contains(f.key)) f,
+        ],
+        flags: r.flags,
+      );
       _leaveIfDone();
     });
   }
@@ -691,23 +706,35 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
   }
 
   /// "Old → new", the new part in the kind's colour.
-  /// A suggestion's menu: change it when it's nearly right, or see the
-  /// entries behind it to fix them by hand.
+  /// A suggestion's menu: change it when it's nearly right, or open the
+  /// day (of each entry, when it's several) to fix it by hand.
   Widget _moreButton(List<TidyFix> fixes, bool busy) => PopupMenuButton<void Function()>(
-        icon: const Icon(Icons.more_vert),
-        tooltip: 'More',
-        enabled: !busy,
-        onSelected: (run) => run(),
-        itemBuilder: (_) => [
-          if (fixes.length == 1 && tidyFixOpensMeal(fixes.first))
-            PopupMenuItem(value: () => _changeInMeal(fixes.first), child: const ListTile(leading: Icon(Icons.edit_outlined), title: Text('Change this suggestion')))
-          else if (tidyFixEditable(fixes.first.type))
-            PopupMenuItem(value: () => _editFix(fixes), child: const ListTile(leading: Icon(Icons.edit_outlined), title: Text('Change this suggestion'))),
-          if (fixes.first.type == TidyFix.placeType)
-            PopupMenuItem(value: () => _openFix(fixes.first), child: const ListTile(leading: Icon(Icons.restaurant_outlined), title: Text('Add what you had'))),
-          PopupMenuItem(value: () => _showEntries(fixes), child: const ListTile(leading: Icon(Icons.event_note_outlined), title: Text('See the entries'))),
-        ],
-      );
+    icon: const Icon(Icons.more_vert),
+    tooltip: 'More',
+    enabled: !busy,
+    onSelected: (run) => run(),
+    itemBuilder: (_) => [
+      if (fixes.length == 1 && tidyFixOpensMeal(fixes.first))
+        PopupMenuItem(
+          value: () => _changeInMeal(fixes.first),
+          child: const ListTile(leading: Icon(Icons.edit_outlined), title: Text('Change this suggestion')),
+        )
+      else if (tidyFixEditable(fixes.first.type))
+        PopupMenuItem(
+          value: () => _editFix(fixes),
+          child: const ListTile(leading: Icon(Icons.edit_outlined), title: Text('Change this suggestion')),
+        ),
+      if (fixes.first.type == TidyFix.placeType)
+        PopupMenuItem(
+          value: () => _openFix(fixes.first),
+          child: const ListTile(leading: Icon(Icons.restaurant_outlined), title: Text('Add what you had')),
+        ),
+      PopupMenuItem(
+        value: () => _showEntries(fixes),
+        child: const ListTile(leading: Icon(Icons.event_note_outlined), title: Text('Open the day')),
+      ),
+    ],
+  );
 
   /// Applies a suggestion and opens its meal as it leaves it, to change
   /// anything; saved, it's done and leaves the list, left, it's undone.
@@ -719,7 +746,13 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     if (change == null || r == null) return;
     setState(() {
       _picked.remove(fix.key);
-      _report = TidyReport(fixes: [for (final x in r.fixes) if (x.key != fix.key) x], flags: r.flags);
+      _report = TidyReport(
+        fixes: [
+          for (final x in r.fixes)
+            if (x.key != fix.key) x,
+        ],
+        flags: r.flags,
+      );
       _leaveIfDone();
     });
   }
@@ -956,7 +989,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
           final count = key == _flags ? report.flags.length : fixes.length;
           if (count == 0) continue;
           final ticked = fixes.where((f) => _picked.contains(f.key)).length;
-          final guesses = fixes.where((f) => f.guess || f.typo || f.mixed || f.type == TidyFix.renameType || f.type == TidyFix.brandNameType || f.type == TidyFix.rideType).length;
+          final guesses = fixes.where((f) => f.askFirst).length;
           final (icon, tone) = key == _flags ? (Icons.visibility_outlined, DayTone.learn) : _look(key == _typos ? TidyFix.renameType : key);
           tiles.add(
             ListTile(
@@ -1038,6 +1071,8 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
                 ? 'Logged as one kind mostly, another now and then: pick what each food is, for all its entries'
                 : type == TidyFix.brandNameType
                 ? 'The brand moves onto the food, and the name keeps the dish. A name that’s only the brand stays as it is'
+                : type == TidyFix.quantityType && group.any((f) => f.note != null)
+                ? 'A count written in the name moves to how many. Ones that may be part of the name (2 eggs) wait for your tick'
                 : guesses == 0
                 ? null
                 : guesses == group.length
@@ -1103,7 +1138,8 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
                   final ticked = keys.where(_picked.contains).length;
                   final dates = [for (final x in same) ?x.date]..sort();
                   final line = [
-                    if (dates.isNotEmpty) dates.length == 1 ? date.format(dates.first) : '${dates.length} entries, ${date.format(dates.first)} – ${date.format(dates.last)}',
+                    if (dates.isNotEmpty)
+                      dates.length == 1 ? date.format(dates.first) : '${dates.length} entries, ${date.format(dates.first)} – ${date.format(dates.last)}',
                     ?f.note,
                     if (f.guess) 'AI’s guess',
                     if (f.typo) 'Maybe a typo',
@@ -1269,4 +1305,3 @@ class _LogView extends StatelessWidget {
     );
   }
 }
-

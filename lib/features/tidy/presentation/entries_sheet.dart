@@ -35,7 +35,7 @@ class TidyEntriesSheet extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Text(
-                n == 0 ? 'No entries left with this name.' : '${n == 1 ? '1 entry' : '$n entries'}. Open a day to see it all, or change the entry itself.',
+                n == 0 ? 'No entries left with this name.' : '${n == 1 ? '1 entry' : '$n entries'}. Tap one to open its day, or the pencil to change the entry itself.',
                 style: uiText(13, FontWeight.w400, c.mutedForeground),
               ),
             ),
