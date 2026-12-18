@@ -588,11 +588,29 @@ class TidyService {
       final meal = rows.isEmpty ? null : MealEntry.fromMap(rows.single);
       switch (fix.type) {
         case TidyFix.brandType:
-          final food = await catalog.findFood(fix.name!);
-          if (food != null && food.brand == null) {
-            await catalog.saveFood(FoodItem(name: food.name, brand: fix.brand));
-            applied++;
+          // The foods its entries use, whatever their case; an entry logged
+          // before the catalog may have none, and then gets one.
+          final lower = fix.name!.trim().toLowerCase();
+          final ids = {
+            for (final r in await db.query('meal_entries', columns: ['food_item_id'], where: 'LOWER(TRIM(name)) = ?', whereArgs: [lower], distinct: true)) ?r['food_item_id'] as int?,
+            ?(await catalog.findFood(fix.name!))?.id,
+          };
+          var branded = false;
+          for (final id in ids) {
+            final food = await catalog.foodById(id);
+            if (food != null && food.brand == null) {
+              await catalog.saveFood(FoodItem(name: food.name, brand: fix.brand));
+              branded = true;
+            }
           }
+          final unlinked = await db.query('meal_entries', columns: ['id'], where: 'LOWER(TRIM(name)) = ? AND food_item_id IS NULL', whereArgs: [lower]);
+          if (unlinked.isNotEmpty) {
+            final food = await catalog.findFood(fix.name!);
+            final id = await catalog.saveFood(FoodItem(name: food?.name ?? fix.name!, brand: food?.brand == null ? fix.brand : null));
+            await db.update('meal_entries', {'food_item_id': id}, where: 'LOWER(TRIM(name)) = ? AND food_item_id IS NULL', whereArgs: [lower]);
+            branded = true;
+          }
+          if (branded) applied++;
         case TidyFix.kindType when meal != null && (!meal.isSide || fix.kind == MealKind.drink):
           fix.kind == MealKind.drink
               ? await db.update('meal_entries', {'kind': fix.kind, 'alcohol': Drinks.isAlcohol(meal.name) ? 1 : 0}, where: 'id = ?', whereArgs: [meal.id])
