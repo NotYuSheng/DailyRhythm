@@ -24,6 +24,7 @@ import '../../today/presentation/today_screen.dart';
 import '../data/tidy_service.dart';
 import '../../meals/data/models/meal_entry.dart';
 import '../domain/tidy_item.dart';
+import 'fix_editor.dart';
 import 'how_tidy_works.dart';
 import 'tidy_review_screen.dart';
 
@@ -692,7 +693,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
         enabled: !busy,
         onSelected: (run) => run(),
         itemBuilder: (_) => [
-          if (_editable(fixes.first.type))
+          if (tidyFixEditable(fixes.first.type))
             PopupMenuItem(value: () => _editFix(fixes), child: const ListTile(leading: Icon(Icons.edit_outlined), title: Text('Change this suggestion'))),
           if (fixes.first.type == TidyFix.placeType)
             PopupMenuItem(value: () => _openFix(fixes.first), child: const ListTile(leading: Icon(Icons.restaurant_outlined), title: Text('Add what you had'))),
@@ -700,58 +701,23 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
         ],
       );
 
-  static bool _editable(String type) =>
-      const {TidyFix.brandType, TidyFix.renameType, TidyFix.splitType, TidyFix.quantityType, TidyFix.kindType}.contains(type);
-
-  /// Lets the user correct a suggestion: another brand, name, split,
-  /// amount or kind. The corrected one is theirs, so it's ticked.
-  Future<void> _editFix(List<TidyFix> fixes) async {
-    final f = fixes.first;
-    final (label, help) = switch (f.type) {
-      TidyFix.brandType => ('Brand', null),
-      TidyFix.renameType => ('Call ${fixes.length == 1 ? 'it' : 'them'}', null),
-      TidyFix.splitType => ('Foods', 'The meal first, then its sides, with + between'),
-      TidyFix.quantityType => ('Food', null),
-      _ => ('', null),
-    };
-    final result = await showDialog<(String, int?, String)>(
-      context: context,
-      builder: (_) => _FixEditor(
-        title: {for (final x in fixes) x.name!}.join(', '),
-        label: f.type == TidyFix.kindType ? null : label,
-        help: help,
-        text: switch (f.type) {
-              TidyFix.brandType => f.brand,
-              TidyFix.renameType => f.mainName,
-              TidyFix.splitType => f.parts.join(' + '),
-              TidyFix.quantityType => f.parts.first,
-              _ => null,
-            } ??
-            '',
-        count: f.type == TidyFix.quantityType ? f.count ?? 2 : null,
-        kind: f.type == TidyFix.kindType ? f.kind ?? 'snack' : null,
-      ),
-    );
-    if (result == null || !mounted) return;
-    final (text, n, kind) = result;
-    final parts = [for (final p in text.split('+')) if (p.trim().isNotEmpty) p.trim()];
-    final changed = <String, TidyFix>{
-      for (final x in fixes)
-        if (switch (x.type) {
-          TidyFix.brandType when text.isNotEmpty => TidyFix.brand(name: x.name!, brand: text),
-          TidyFix.renameType when text.isNotEmpty => TidyFix.rename(name: x.name!, to: text, count: x.count ?? 0),
-          TidyFix.splitType when parts.length > 1 => TidyFix.split(mealId: x.mealId!, name: x.name!, date: x.date, parts: parts),
-          TidyFix.quantityType when text.isNotEmpty && n != null && n > 1 => TidyFix.quantity(mealId: x.mealId!, name: x.name!, date: x.date, food: text, count: n),
-          TidyFix.kindType => TidyFix.kind(mealId: x.mealId!, name: x.name!, date: x.date, kind: kind),
-          _ => null,
-        } case final TidyFix y)
-          x.key: y,
-    };
+  /// A snack, drink or meal suggestion set to what it really was, and ticked.
+  void _setKind(TidyFix fix, String kind) {
     final r = _report;
-    if (changed.isEmpty || r == null) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nothing changed: that didn’t look complete.')));
-      return;
-    }
+    if (r == null) return;
+    final to = TidyFix.kind(mealId: fix.mealId!, name: fix.name!, date: fix.date, kind: kind);
+    setState(() {
+      _report = TidyReport(fixes: [for (final x in r.fixes) x.key == fix.key ? to : x], flags: r.flags);
+      _picked.add(fix.key);
+    });
+  }
+
+  /// Lets the user correct a suggestion; the corrected one is theirs, so
+  /// it's ticked.
+  Future<void> _editFix(List<TidyFix> fixes) async {
+    final changed = await editTidyFixes(context, fixes);
+    final r = _report;
+    if (changed == null || r == null || !mounted) return;
     setState(() {
       _report = TidyReport(fixes: [for (final x in r.fixes) changed[x.key] ?? x], flags: r.flags);
       _picked.addAll(changed.keys);
@@ -1111,6 +1077,27 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
                   onChanged: busy ? null : (on) => setState(() => on! ? _picked.add(f.key) : _picked.remove(f.key)),
                   title: _change(f.label, tone.ink(context)),
                   subtitle: switch ([if (f.date != null) date.format(f.date!), if (f.guess) 'AI’s guess', if (f.typo) 'Maybe a typo'].join(' · ')) {
+                    final line when f.type == TidyFix.kindType => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (line.isNotEmpty) Text(line, style: small),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 6,
+                            children: [
+                              for (final k in MealKind.all)
+                                ChoiceChip(
+                                  label: Text(k),
+                                  visualDensity: VisualDensity.compact,
+                                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  selected: f.kind == k,
+                                  tooltip: 'It was a $k',
+                                  onSelected: busy ? null : (_) => _setKind(f, k),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
                     '' => null,
                     final line => Text(line, style: small),
                   },
@@ -1299,64 +1286,4 @@ class _EntriesSheet extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Corrects a suggestion: a text (brand, name, foods), an amount, or a kind.
-/// Pops (text, how many, kind).
-class _FixEditor extends StatefulWidget {
-  const _FixEditor({required this.title, this.label, this.help, required this.text, this.count, this.kind});
-
-  final String title;
-  final String? label, help;
-  final String text;
-  final int? count;
-  final String? kind;
-
-  @override
-  State<_FixEditor> createState() => _FixEditorState();
-}
-
-class _FixEditorState extends State<_FixEditor> {
-  late final _text = TextEditingController(text: widget.text);
-  late final _count = TextEditingController(text: '${widget.count ?? ''}');
-  late String _kind = widget.kind ?? 'snack';
-
-  @override
-  void dispose() {
-    _text.dispose();
-    _count.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: Text(widget.title),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (widget.kind != null)
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final k in const ['meal', 'snack', 'drink'])
-                    ChoiceChip(label: Text('A $k'), selected: _kind == k, onSelected: (_) => setState(() => _kind = k)),
-                ],
-              ),
-            if (widget.label != null)
-              TextField(
-                controller: _text,
-                autofocus: true,
-                textCapitalization: TextCapitalization.words,
-                decoration: InputDecoration(labelText: widget.label, helperText: widget.help, helperMaxLines: 2),
-              ),
-            if (widget.count != null)
-              TextField(controller: _count, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'How many')),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(context, (_text.text.trim(), int.tryParse(_count.text.trim()), _kind)), child: const Text('Done')),
-        ],
-      );
 }

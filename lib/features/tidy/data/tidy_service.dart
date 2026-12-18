@@ -500,6 +500,67 @@ class TidyService {
     return applied;
   }
 
+  /// Applies one suggestion and notes the rows it changed, so it can be
+  /// taken back on its own later ([takeBack]). Returns how many changed
+  /// something (0 or 1) and the change.
+  Future<(int, TidyChange)> applyOne(TidyFix fix) async {
+    final before = await _rows();
+    final applied = await apply([fix]);
+    final after = await _rows();
+    final was = <String, Map<int, Map<String, Object?>?>>{}, now = <String, Map<int, Map<String, Object?>?>>{};
+    for (final t in _undoTables) {
+      for (final id in {...before[t]!.keys, ...after[t]!.keys}) {
+        final b = before[t]![id], a = after[t]![id];
+        if (_same(b, a)) continue;
+        (was[t] ??= {})[id] = b;
+        (now[t] ??= {})[id] = a;
+      }
+    }
+    return (applied, TidyChange(was, now));
+  }
+
+  /// Puts back the rows [change] changed, when they are still as it left
+  /// them. False, and nothing touched, when one has changed since.
+  Future<bool> takeBack(TidyChange change) async {
+    final db = await _db.database;
+    return db.transaction((txn) async {
+      for (final MapEntry(key: t, value: rows) in change.after.entries) {
+        for (final MapEntry(key: id, value: row) in rows.entries) {
+          final current = await txn.query(t, where: 'id = ?', whereArgs: [id]);
+          if (!_same(current.firstOrNull, row)) return false;
+        }
+      }
+      for (final MapEntry(key: t, value: rows) in change.before.entries) {
+        for (final MapEntry(key: id, value: row) in rows.entries) {
+          if (row == null) {
+            await txn.delete(t, where: 'id = ?', whereArgs: [id]);
+          } else if (change.after[t]![id] == null) {
+            await txn.insert(t, row);
+          } else {
+            await txn.update(t, row, where: 'id = ?', whereArgs: [id]);
+          }
+        }
+      }
+      return true;
+    });
+  }
+
+  /// Offers dismissed suggestions again.
+  Future<void> undismiss(Iterable<String> keys) async {
+    final prefs = await SharedPreferences.getInstance();
+    final drop = keys.toSet();
+    await prefs.setStringList(_dismissedKey, [...?prefs.getStringList(_dismissedKey)?.where((k) => !drop.contains(k))]);
+  }
+
+  Future<Map<String, Map<int, Map<String, Object?>>>> _rows() async {
+    final db = await _db.database;
+    return {
+      for (final t in _undoTables) t: {for (final r in await db.query(t)) r['id'] as int: r},
+    };
+  }
+
+  static bool _same(Map<String, Object?>? a, Map<String, Object?>? b) => a == null || b == null ? a == b : jsonEncode(a) == jsonEncode(b);
+
   /// What Apply changes: meals, foods (with their other names) and, for a
   /// cab ride, spending.
   static const _undoTables = ['meal_entries', 'food_items', 'spending_entries'];
@@ -725,4 +786,12 @@ class TidyService {
 
 class _Stopped implements Exception {
   const _Stopped();
+}
+
+/// What applying one suggestion changed: each row before and after, by
+/// table and id; null where there was none.
+class TidyChange {
+  const TidyChange(this.before, this.after);
+
+  final Map<String, Map<int, Map<String, Object?>?>> before, after;
 }
