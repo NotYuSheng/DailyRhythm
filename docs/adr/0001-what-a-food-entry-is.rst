@@ -169,17 +169,102 @@ Consequences
 Migration
 ~~~~~~~~~
 
-- A side entry that **came with** its meal becomes part of that meal's fixed
-  plate, and the side entry goes. If the food didn't come with it yet, the
-  meal records it as an addition.
-- A side entry that **cost extra** becomes its own line in its meal's sitting.
-- Each meal, with its former sides, becomes a sitting. Other entries get a
-  sitting each. ``kind`` meal or snack becomes the sitting's kind; ``kind``
-  drink becomes a snack sitting, and its food is marked a drink.
-- A food is a drink when most of its entries were drinks, or its name says so
-  (the same rule as today's drink check). Tidy up asks about the rest.
-- The old fields are kept, read-only, until the migration has been checked
-  on a backup.
+The phone's database is the source of truth, so the migration runs on the
+phone. Its one rule: **every day's money and calories are the same after as
+before.** It checks this, and changes nothing if a day differs.
+
+Steps
+^^^^^
+
+1. **Preview.** Before anything changes, a screen lists what would happen:
+   how many sides become plate parts, how many become lines, which foods would
+   be drinks, and every case below that needs a decision. Nothing is written.
+2. **Back up.** A backup is saved automatically, as before a restore.
+3. **Migrate.** New tables and fields are added beside the old ones, and
+   filled in one transaction. The old fields stay, read-only, so it can be run
+   again, or undone, until a later release removes them.
+4. **Check.** Each day's money and calories are compared before and after.
+   If any day differs, the transaction is rolled back and the day is named.
+5. **Tidy up asks the rest.** Anything that needs a judgement call is offered
+   in Tidy up, unticked, the same as today.
+
+What maps to what
+^^^^^^^^^^^^^^^^^
+
+.. list-table::
+   :header-rows: 1
+
+   * - Today
+     - After
+   * - A meal, snack or drink that isn't a side
+     - a line in its own sitting; meal or snack from ``kind``, drink becomes snack
+   * - A side with a price (cost extra)
+     - a line in its meal's sitting
+   * - A side with no price (came with its meal)
+     - part of its meal's plate, as an addition, with its quantity and calories
+   * - A side the meal's food already comes with
+     - dropped: it's the usual plate, so it was counted twice before (see below)
+   * - A side whose meal was deleted
+     - a line in a sitting of its own
+   * - ``kind`` drink
+     - the food is a drink
+   * - Swaps and leave-outs
+     - unchanged
+
+Issues, and how each is handled
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+**"No price" means two things.** A side with no price may have come with its
+meal, or may have cost extra with the price never written down (most imported
+entries have no prices). Either way it adds no money, so totals don't change.
+It becomes a plate addition. If it was really bought on top, Tidy up's "Bought
+separately?" moves it to its own line. Nothing is lost in either case.
+
+**Fries counted twice.** A meal whose food comes with fries, and that also has
+a Fries side entry, counted the fries' calories twice. The migration drops the
+duplicate, so that day's calories go *down*. This is the only allowed change
+to totals: the preview lists these days, and the check accepts exactly them.
+
+**Plate additions need a new shape.** ``PlateChange`` can only swap or leave
+out. It gains a third form, *added* (a part not usually on the plate, with
+its quantity and calories). The migration does **not** change a food's usual
+plate. Tidy up suggests it instead: "McSpicy came with fries 18 of 20 times:
+make fries part of it?"
+
+**Entries without a food.** Older entries, imported ones especially, may have
+no ``food_item_id``. "Is a drink" is stored on the food, so these are first
+matched to a food by name (case-insensitive), or a food is created for them,
+the way logging does today.
+
+**A food that was sometimes a drink.** If a food's entries were drinks most
+of the time, or its name says so, it's a drink. Otherwise it isn't, and Tidy
+up lists the ones that were drinks at least once.
+
+**Drinks become snacks, so snack counts rise.** A kopi logged a few minutes
+after lunch, but not as a side, becomes a snack sitting of its own. Day cards
+and Fun facts that count snacks would then count it. Two parts:
+
+- Tidy up offers "Part of lunch?" for lines within 30 minutes of a meal, so
+  you can join them. It never joins them by itself.
+- Counts of snacks leave out sittings that are only drinks.
+
+**Imported days have no times.** Daylio entries have no time of day, so
+nothing can be offered as "eaten together". Each becomes its own sitting.
+Their meal counts stay what they were.
+
+**Averages per meal change.** The average cost of a meal becomes the average
+of a *sitting*, which now includes add-ons and drinks bought at the same
+sitting. It goes up, and is closer to what lunch cost. What's new says so.
+
+**Health tags on sides.** A side's own health tags move onto the plate, so
+the meal's health score is unchanged.
+
+**Old backups.** A backup made before the migration runs through the same
+migration when restored. The CSV export gets a sitting column and keeps the
+old columns for one release.
+
+**Tidy up's saved state.** Dismissed suggestions and cached AI answers refer
+to the old fields, so they're cleared once.
 
 Alternatives considered
 -----------------------
