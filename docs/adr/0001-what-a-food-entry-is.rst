@@ -60,7 +60,10 @@ Four questions, each answered in one place.
    entry?". Quantity stays on the line ("2 × Prata").
 
 2. **What's in a line counts for calories and health, never for price.**
-   A line's *plate* is one of:
+   A line's name is one food, never a list ("McSpicy", not "McSpicy meal with
+   fries and Coke"). The parts of its plate are foods of their own, each with
+   its calories and whether it's a drink, picked as chips rather than written
+   into the name. A line's *plate* is one of:
 
    - **Fixed**: the food comes with the same things each time (a set meal with
      fries and a Coke, a chicken chop with coleslaw). A meal can swap or leave
@@ -108,11 +111,15 @@ These are the test cases for the model.
      - the dish, and Egg $0.80
      - none
      - meal
-   * - McSpicy meal, $8.90
-     - McSpicy meal $8.90
+   * - McSpicy as a set, $8.90
+     - McSpicy $8.90
      - fixed: fries, Coke; this time corn instead of fries
      - meal
-   * - …and McWings bought on top
+   * - McSpicy on its own, $6.20
+     - McSpicy $6.20
+     - none: the set's parts left out
+     - meal
+   * - A set, and McWings bought on top
      - the set, and McWings $4.20
      - none
      - meal
@@ -143,6 +150,8 @@ Consequences
 - "Is this a side?" goes away. A thing is either its own line, because it had
   its own price, or part of a line.
 - "Is kopi a meal or a drink?" goes away. It's a drink, in a lunch sitting.
+- The same food bought as a set or on its own is one food. Its last price is
+  remembered for each, so the set's price isn't offered for the burger alone.
 - Money is summed over lines, so a set is never counted twice, and an add-on
   is never lost.
 - Calories are summed over lines, each line with its plate. A set's fries
@@ -151,8 +160,8 @@ Consequences
 
   - "Several foods in one name" asks one question: were these paid for
     separately? "Curry chicken cutlet rice" stays one food. "Laksa + kopi"
-    becomes two lines in one sitting. "McSpicy meal with fries and Coke"
-    becomes one line with a fixed plate.
+    becomes two lines in one sitting. A name typed as "McSpicy meal with fries
+    and Coke" becomes McSpicy, with fries and Coke as chips on its plate.
   - "Same food, different kinds" and the drink-by-name check become "is this
     food a drink?", asked once per food.
   - Snacks or sides logged on their own become "add to this sitting".
