@@ -42,8 +42,18 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
   var _index = 0;
   var _busy = false;
 
-  /// The suggestions as shown: one the user corrected replaces the original.
-  late final _fixes = [...widget.fixes];
+  /// The suggestions as shown, a card a food: entries of the same food
+  /// with the same suggestion are answered together. One the user
+  /// corrected replaces the original, for every entry.
+  late final _groups = TidyFix.together(widget.fixes);
+  late final _fixes = [for (final g in _groups) g.first];
+
+  Set<String> _keys(int i) => {for (final f in _groups[i]) f.key};
+
+  void _setFix(int i, TidyFix to) {
+    _groups[i] = [for (final f in _groups[i]) to.onEntry(f)];
+    _fixes[i] = _groups[i].first;
+  }
 
   /// What was answered for each, and for a yes, what it changed, so going
   /// back can take it back.
@@ -81,11 +91,11 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
         _changes.remove(i);
         if (mounted) invalidateDayLog(ref, fix.date ?? DateTime.now());
       case _Answer.no:
-        await _service.undismiss([fix.key]);
+        await _service.undismiss(_keys(i));
       default:
     }
     _answers.remove(i);
-    widget.handled.remove(fix.key);
+    widget.handled.removeAll(_keys(i));
     return true;
   }
 
@@ -104,8 +114,8 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
 
   Future<void> _sayYes(TidyFix fix) async {
     final messenger = ScaffoldMessenger.of(context);
-    final (applied, change) = await _service.applyOne(fix);
-    widget.handled.add(fix.key);
+    final (applied, change) = await _service.applyTogether(_groups[_index]);
+    widget.handled.addAll(_keys(_index));
     if (!mounted) return;
     invalidateDayLog(ref, fix.date ?? DateTime.now());
     if (applied == 0) {
@@ -125,8 +135,8 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
   }
 
   Future<void> _sayNo(TidyFix fix) async {
-    await _service.dismiss([fix.key]);
-    widget.handled.add(fix.key);
+    await _service.dismiss(_keys(_index));
+    widget.handled.addAll(_keys(_index));
     _answers[_index] = _Answer.no;
   }
 
@@ -145,10 +155,10 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
   /// A snack, drink or meal suggestion answered with what it really was:
   /// the one the entry already is means no change.
   Future<void> _sayKind(TidyFix fix, String kind) async {
-    final m = await ref.read(databaseProvider).getMealEntry(fix.mealId!);
+    final m = _groups[_index].length == 1 ? await ref.read(databaseProvider).getMealEntry(fix.mealId!) : null;
     if (!mounted) return;
     if (m != null && m.kind == kind && _answers[_index] != _Answer.yes) return _answer(_sayNo);
-    setState(() => _fixes[_index] = TidyFix.kind(mealId: fix.mealId!, name: fix.name!, date: fix.date, kind: kind));
+    setState(() => _setFix(_index, TidyFix.kind(mealId: fix.mealId!, name: fix.name!, date: fix.date, kind: kind, mixed: fix.mixed, note: fix.note)));
     await _answer(_sayYes);
   }
 
@@ -157,8 +167,11 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
   /// its day.
   Future<void> _openDay(TidyFix fix) async {
     final db = ref.read(databaseProvider);
-    if (fix.mealId == null) {
-      final entries = await db.mealsNamed([fix.name!]);
+    final same = _groups[_index];
+    if (fix.mealId == null || same.length > 1) {
+      final entries = fix.mealId == null
+          ? await db.mealsNamed([fix.name!])
+          : [for (final f in same) ?await db.getMealEntry(f.mealId!)];
       if (!mounted) return;
       await showModalBottomSheet<void>(
         context: context,
@@ -180,10 +193,14 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
   /// left, it's as it was (an earlier answer stands). One by name (brand,
   /// rename) is corrected in a dialog and answered after.
   Future<void> _correct(TidyFix fix) async {
-    if (!tidyFixOpensMeal(fix)) {
-      final changed = await editTidyFixes(context, [fix]);
+    final same = _groups[_index];
+    if (!tidyFixOpensMeal(fix) || same.length > 1) {
+      final changed = await editTidyFixes(context, same);
       if (changed == null || !mounted) return;
-      setState(() => _fixes[_index] = changed[fix.key]!);
+      setState(() {
+        _groups[_index] = [for (final f in same) changed[f.key] ?? f];
+        _fixes[_index] = _groups[_index].first;
+      });
       return;
     }
     final i = _index, before = _answers[i];
@@ -251,10 +268,11 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
                 _FixCard(
                   key: ValueKey(fix.key),
                   fix: fix,
+                  entries: _groups[_index].length,
                   onSplit: _busy
                       ? null
                       : (parts, kinds) => setState(
-                          () => _fixes[_index] = TidyFix.split(mealId: fix.mealId!, name: fix.name!, date: fix.date, parts: parts, kinds: kinds),
+                          () => _setFix(_index, TidyFix.split(mealId: fix.mealId!, name: fix.name!, date: fix.date, parts: parts, kinds: kinds)),
                         ),
                 ),
                 Wrap(
@@ -263,7 +281,7 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
                     TextButton.icon(
                       onPressed: _busy ? null : () => _openDay(fix),
                       icon: const Icon(Icons.event_note_outlined, size: 18),
-                      label: Text(fix.mealId == null ? 'See the entries' : 'Open the day'),
+                      label: Text(fix.mealId == null || _groups[_index].length > 1 ? 'See the entries' : 'Open the day'),
                     ),
                     if (tidyFixOpensMeal(fix) || tidyFixEditable(fix.type))
                       TextButton.icon(
@@ -313,7 +331,7 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    if (fix.mealId != null)
+                    if (fix.mealId != null && _groups[_index].length == 1)
                       Expanded(
                         child: TextButton.icon(
                           onPressed: _busy ? null : () => _answer(_edit),
@@ -367,11 +385,14 @@ class _AnswerNote extends StatelessWidget {
 
 /// One suggestion: the entry as it is, and what would change.
 class _FixCard extends ConsumerWidget {
-  const _FixCard({super.key, required this.fix, this.onSplit});
+  const _FixCard({super.key, required this.fix, this.onSplit, this.entries = 1});
 
   final TidyFix fix;
 
-  /// For two foods in one: the parts retagged (main, side, drink).
+  /// How many entries of the food it's for, all answered together.
+  final int entries;
+
+  /// For several foods in one: the parts retagged (main, side, drink).
   final void Function(List<String> parts, List<String> kinds)? onSplit;
 
   @override
@@ -382,9 +403,10 @@ class _FixCard extends ConsumerWidget {
         final m = snap.data;
         final when = fix.date ?? m?.date;
         final details = [
-          if (when != null) DateFormat('EEE d MMM y').format(when),
-          if (m != null && m.timeKnown) DateFormat.jm().format(m.time),
-          if (m?.price case final price?) formatMoney(price, m!.currency),
+          if (entries > 1) '$entries entries' else if (when != null) DateFormat('EEE d MMM y').format(when),
+          ?fix.note,
+          if (entries == 1 && m != null && m.timeKnown) DateFormat.jm().format(m.time),
+          if (m?.price case final price? when entries == 1) formatMoney(price, m!.currency),
           if (m != null) m.isSide ? 'a side' : 'a ${m.kind}',
         ];
         final change = fix.label.contains(' → ') ? fix.label.substring(fix.label.indexOf(' → ') + 3) : fix.label;

@@ -35,7 +35,7 @@ class _HowTidyWorksState extends State<HowTidyWorks> {
       Icons.search,
       DayTone.sleep,
       'Check',
-      'Rules on this phone find snacks logged as meals, two foods in one name, sides on their own, counts in the name, cab rides and typos. '
+      'Rules on this phone find snacks logged as meals, several foods in one name, sides on their own, counts in the name, cab rides and typos. '
           'With Ask my AI too, only food names go to your AI, for kinds and brands.',
     ),
     (Icons.checklist, DayTone.food, 'Review', 'Sure fixes come ticked; guesses, renames and typos wait for your yes. ✕ hides one for good.'),

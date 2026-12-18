@@ -400,14 +400,16 @@ void main() {
     expect(find.text('Main meal'), findsOneWidget);
     await tapShown(tester, find.byTooltip('Make McSpicy the main'));
     await tester.pumpAndSettle();
-    await tapShown(tester, find.byTooltip('Coke is a drink'));
+    await tapShown(tester, find.byTooltip('Coke is a drink on its own'));
     await tester.pumpAndSettle();
     await tapShown(tester, find.text('Yes, change it'));
     await settle(tester);
     final meals = await tester.runAsync(() => db.getMealEntriesByDate(day));
     final main = meals!.firstWhere((m) => m.id == id);
     expect(main.name, 'McSpicy');
-    expect({for (final m in meals) if (m.sideOf == id) m.name: m.kind}, {'Fries': 'meal', 'Coke': 'drink'});
+    expect({for (final m in meals) if (m.sideOf == id) m.name: m.kind}, {'Fries': 'meal'});
+    final coke = meals.firstWhere((m) => m.name == 'Coke');
+    expect((coke.sideOf, coke.kind), (null, 'drink'), reason: 'its own entry');
   });
 
   testWidgets('one suggestion can be reviewed on its own, and the review opens its day', (tester) async {
@@ -434,5 +436,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TodayScreen), findsOneWidget);
     expect(tester.widget<TodayScreen>(find.byType(TodayScreen)).day, day);
+  });
+
+  testWidgets('the same food with the same suggestion is one card: one answer changes every entry', (tester) async {
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    final db = await openTestDatabase();
+    addTearDown(closeTestDatabase);
+    tester.view.physicalSize = const Size(360 * 3, 800 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final day = DateTime(2026, 10, 14);
+    final ids = [
+      for (var d = 10; d <= 12; d++) (await tester.runAsync(() => db.createMealEntry(MealEntry(date: DateTime(2026, 10, d), time: DateTime(2026, 10, d, 9), name: 'Teh Peng'))))!,
+    ];
+    await tester.pumpWidget(ProviderScope(
+      child: MaterialApp(
+        home: TidyReviewScreen(
+          fixes: [for (final (i, id) in ids.indexed) TidyFix.kind(mealId: id, name: 'Teh Peng', date: DateTime(2026, 10, 10 + i), kind: 'drink')],
+          handled: {},
+        ),
+      ),
+    ));
+    await settle(tester);
+    expect(find.text('1 of 1'), findsOneWidget);
+    expect(find.text('3 entries'), findsOneWidget);
+    expect(find.text('See the entries'), findsOneWidget);
+    await tapShown(tester, find.text('A snack'));
+    await settle(tester);
+    for (final id in ids) {
+      expect((await tester.runAsync(() => db.getMealEntry(id)))!.kind, 'snack');
+    }
+    expect(find.textContaining('1 changed'), findsOneWidget);
+    expect(day, isNotNull);
   });
 }
