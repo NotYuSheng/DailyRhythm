@@ -6,7 +6,35 @@ import 'package:forui/forui.dart';
 import '../../../shared/widgets/ui/ui.dart';
 import '../../meals/data/models/meal_entry.dart';
 import '../../meals/domain/drinks.dart';
+import '../../../shared/services/database/database_service.dart';
+import '../../meals/presentation/screens/add_meal_screen.dart';
+import '../data/tidy_service.dart';
 import '../domain/tidy_item.dart';
+
+/// Whether a suggestion is about one entry that can be opened to change
+/// it by hand: every kind but a cab ride (which stops being food) and the
+/// ones by name (brands, renames).
+bool tidyFixOpensMeal(TidyFix fix) => fix.mealId != null && fix.type != TidyFix.rideType;
+
+/// Applies [fix], then opens its meal as the suggestion left it, to change
+/// anything before keeping it. Returns the change when saved (or deleted)
+/// there; leaving without saving takes it back, and returns null.
+Future<TidyChange?> applyAndOpenMeal(BuildContext context, DatabaseService db, TidyFix fix) async {
+  final service = TidyService(db);
+  final (applied, change) = await service.applyOne(fix);
+  if (!context.mounted) return null;
+  final entry = applied == 0 ? null : await db.getMealEntry(fix.mealId!);
+  if (!context.mounted) return null;
+  if (entry == null) {
+    if (applied > 0) await service.takeBack(change);
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('That entry has changed since, so it can’t be changed this way.')));
+    return null;
+  }
+  final saved = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => AddMealScreen(entry: entry)));
+  if (saved == true) return change;
+  await service.takeBack(change);
+  return null;
+}
 
 /// Whether a suggestion of [type] has something to correct: a ride or a
 /// side is only yes or no.

@@ -296,13 +296,17 @@ void main() {
 
     await tester.tap(find.byTooltip('More'));
     await tester.pumpAndSettle();
+    // Change it: the meal opens as the suggestion leaves it; leaving it undoes that.
     await tester.tap(find.text('Change this suggestion'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Food'), 'Curry Laksa');
-    await tester.enterText(find.widgetWithText(TextField, 'How many'), '3');
-    await tester.tap(find.text('Done'));
-    await tester.pumpAndSettle();
-    expect(find.text('2x Laksa → 3 × Curry Laksa'), findsOneWidget);
+    await settle(tester);
+    expect(find.byType(AddMealScreen), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Laksa'), findsOneWidget);
+    expect((await tester.runAsync(() => db.getMealEntry(laksa!)))!.quantity, 2);
+    await tester.pageBack();
+    await settle(tester);
+    final undone = (await tester.runAsync(() => db.getMealEntry(laksa!)))!;
+    expect((undone.name, undone.quantity), ('2x Laksa', 1));
+    expect(find.text('2x Laksa → 2 × Laksa'), findsOneWidget, reason: 'still offered');
 
     await tester.tap(find.byTooltip('More'));
     await tester.pumpAndSettle();
@@ -314,7 +318,7 @@ void main() {
     await tester.runAsync(() => db.deleteMealEntry(laksa!));
     Navigator.pop(tester.element(find.text('Wed 14 Oct 2026')));
     await settle(tester);
-    expect(find.text('2x Laksa → 3 × Curry Laksa'), findsNothing);
+    expect(find.text('2x Laksa → 2 × Laksa'), findsNothing);
   });
 
   testWidgets('the review goes back: a yes can be changed and said again, and a snack made a drink in a tap', (tester) async {
@@ -351,14 +355,15 @@ void main() {
     await settle(tester);
     expect(find.textContaining('Changed.'), findsOneWidget);
     await tapShown(tester, find.text('Change the suggestion'));
+    await settle(tester);
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'How many'), '3');
-    await tester.tap(find.text('Done'));
-    await tester.pumpAndSettle();
-    await tapShown(tester, find.text('Yes, change it to this'));
+    expect(find.byType(AddMealScreen), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, '2'), '3');
+    await tester.tap(find.text('Save'));
     await settle(tester);
     final l = (await tester.runAsync(() => db.getMealEntry(laksa!)))!;
     expect((l.name, l.quantity), ('Laksa', 3));
+    expect(find.text('All looked over'), findsOneWidget);
 
     // And back to the first: a drink after all.
     await tapShown(tester, find.text('Go back over the last one'));
@@ -372,7 +377,8 @@ void main() {
     await tester.tap(find.byTooltip('Next'));
     await settle(tester);
     expect(find.text('All looked over'), findsOneWidget);
-    expect(find.textContaining('2 changed'), findsOneWidget);
+    expect(find.textContaining('1 changed'), findsOneWidget);
+    expect(find.textContaining('1 fixed by you'), findsOneWidget);
   });
 
   testWidgets('two foods in one: each part tagged in the review, any made the main', (tester) async {
