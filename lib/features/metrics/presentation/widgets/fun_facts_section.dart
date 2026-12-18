@@ -17,7 +17,7 @@ class FunFactsSection extends ConsumerWidget {
   final DateRange range;
 
   /// Facts shown big, in this order: habits and favourites before records.
-  static const highlights = [FactKind.weekday, FactKind.food, FactKind.exercise, FactKind.garden, FactKind.distance, FactKind.memory];
+  static const highlights = [FactKind.weekday, FactKind.food, FactKind.exercise, FactKind.distance, FactKind.memory];
 
   static const icons = {
     FactKind.food: Icons.ramen_dining_outlined,
@@ -29,7 +29,6 @@ class FunFactsSection extends ConsumerWidget {
     FactKind.sleep: Icons.bedtime_outlined,
     FactKind.logging: Icons.event_available_outlined,
     FactKind.weekday: Icons.calendar_view_week_outlined,
-    FactKind.garden: Icons.local_florist_outlined,
     FactKind.memory: Icons.history_edu_outlined,
   };
 
@@ -44,7 +43,6 @@ class FunFactsSection extends ConsumerWidget {
     FactKind.memory: DayTone.gift,
     FactKind.exercise: DayTone.move,
     FactKind.distance: DayTone.move,
-    FactKind.garden: DayTone.move,
     FactKind.sleep: DayTone.sleep,
     FactKind.logging: DayTone.tag,
   };
