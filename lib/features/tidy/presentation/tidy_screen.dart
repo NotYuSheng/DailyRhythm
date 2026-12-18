@@ -20,6 +20,7 @@ import '../../../shared/utils/date_utils.dart';
 import '../../ai/data/ai_providers.dart';
 import '../../garden/presentation/widgets/day_log_card.dart';
 import '../../meals/presentation/screens/add_meal_screen.dart';
+import '../../today/presentation/today_screen.dart';
 import '../data/tidy_service.dart';
 import '../../meals/data/models/meal_entry.dart';
 import '../domain/tidy_item.dart';
@@ -566,6 +567,50 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     });
   }
 
+  /// The entries a suggestion is about, to look at or fix by hand: each
+  /// opens its day, or the entry itself. Suggestions whose entries are gone
+  /// or renamed since go too, as they no longer fit.
+  Future<void> _showEntries(List<TidyFix> fixes) async {
+    final db = ref.read(databaseProvider);
+    Future<List<MealEntry>> load() async {
+      final byName = [for (final f in fixes) if (f.mealId == null) f.name!];
+      return [
+        ...await db.mealsNamed(byName),
+        for (final f in fixes)
+          if (f.mealId != null) ?await db.getMealEntry(f.mealId!),
+      ];
+    }
+
+    final entries = await load();
+    if (!mounted) return;
+    final title = {for (final f in fixes) f.name!}.join(', ');
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => _EntriesSheet(title: title, entries: entries),
+    );
+    if (!mounted) return;
+    final left = await load();
+    final stale = {
+      for (final f in fixes)
+        if (f.mealId != null
+            ? !left.any((m) => m.id == f.mealId && m.name.toLowerCase() == f.name!.toLowerCase())
+            : !left.any((m) => m.name.toLowerCase() == f.name!.toLowerCase()))
+          f.key,
+    };
+    for (final m in entries) {
+      invalidateDayLog(ref, m.date);
+    }
+    final r = _report;
+    if (stale.isEmpty || r == null || !mounted) return;
+    setState(() {
+      _picked.removeAll(stale);
+      _report = TidyReport(fixes: [for (final f in r.fixes) if (!stale.contains(f.key)) f], flags: r.flags);
+      _leaveIfDone();
+    });
+  }
+
   Future<void> _open(TidyFlag flag) async {
     final db = ref.read(databaseProvider);
     final entry = await db.getMealEntry(flag.mealId);
@@ -639,6 +684,80 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
   }
 
   /// "Old → new", the new part in the kind's colour.
+  /// A suggestion's menu: change it when it's nearly right, or see the
+  /// entries behind it to fix them by hand.
+  Widget _moreButton(List<TidyFix> fixes, bool busy) => PopupMenuButton<void Function()>(
+        icon: const Icon(Icons.more_vert),
+        tooltip: 'More',
+        enabled: !busy,
+        onSelected: (run) => run(),
+        itemBuilder: (_) => [
+          if (_editable(fixes.first.type))
+            PopupMenuItem(value: () => _editFix(fixes), child: const ListTile(leading: Icon(Icons.edit_outlined), title: Text('Change this suggestion'))),
+          if (fixes.first.type == TidyFix.placeType)
+            PopupMenuItem(value: () => _openFix(fixes.first), child: const ListTile(leading: Icon(Icons.restaurant_outlined), title: Text('Add what you had'))),
+          PopupMenuItem(value: () => _showEntries(fixes), child: const ListTile(leading: Icon(Icons.event_note_outlined), title: Text('See the entries'))),
+        ],
+      );
+
+  static bool _editable(String type) =>
+      const {TidyFix.brandType, TidyFix.renameType, TidyFix.splitType, TidyFix.quantityType, TidyFix.kindType}.contains(type);
+
+  /// Lets the user correct a suggestion: another brand, name, split,
+  /// amount or kind. The corrected one is theirs, so it's ticked.
+  Future<void> _editFix(List<TidyFix> fixes) async {
+    final f = fixes.first;
+    final (label, help) = switch (f.type) {
+      TidyFix.brandType => ('Brand', null),
+      TidyFix.renameType => ('Call ${fixes.length == 1 ? 'it' : 'them'}', null),
+      TidyFix.splitType => ('Foods', 'The meal first, then its sides, with + between'),
+      TidyFix.quantityType => ('Food', null),
+      _ => ('', null),
+    };
+    final result = await showDialog<(String, int?, String)>(
+      context: context,
+      builder: (_) => _FixEditor(
+        title: {for (final x in fixes) x.name!}.join(', '),
+        label: f.type == TidyFix.kindType ? null : label,
+        help: help,
+        text: switch (f.type) {
+              TidyFix.brandType => f.brand,
+              TidyFix.renameType => f.mainName,
+              TidyFix.splitType => f.parts.join(' + '),
+              TidyFix.quantityType => f.parts.first,
+              _ => null,
+            } ??
+            '',
+        count: f.type == TidyFix.quantityType ? f.count ?? 2 : null,
+        kind: f.type == TidyFix.kindType ? f.kind ?? 'snack' : null,
+      ),
+    );
+    if (result == null || !mounted) return;
+    final (text, n, kind) = result;
+    final parts = [for (final p in text.split('+')) if (p.trim().isNotEmpty) p.trim()];
+    final changed = <String, TidyFix>{
+      for (final x in fixes)
+        if (switch (x.type) {
+          TidyFix.brandType when text.isNotEmpty => TidyFix.brand(name: x.name!, brand: text),
+          TidyFix.renameType when text.isNotEmpty => TidyFix.rename(name: x.name!, to: text, count: x.count ?? 0),
+          TidyFix.splitType when parts.length > 1 => TidyFix.split(mealId: x.mealId!, name: x.name!, date: x.date, parts: parts),
+          TidyFix.quantityType when text.isNotEmpty && n != null && n > 1 => TidyFix.quantity(mealId: x.mealId!, name: x.name!, date: x.date, food: text, count: n),
+          TidyFix.kindType => TidyFix.kind(mealId: x.mealId!, name: x.name!, date: x.date, kind: kind),
+          _ => null,
+        } case final TidyFix y)
+          x.key: y,
+    };
+    final r = _report;
+    if (changed.isEmpty || r == null) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nothing changed: that didn’t look complete.')));
+      return;
+    }
+    setState(() {
+      _report = TidyReport(fixes: [for (final x in r.fixes) changed[x.key] ?? x], flags: r.flags);
+      _picked.addAll(changed.keys);
+    });
+  }
+
   Widget _change(String label, Color ink) {
     final c = context.theme.colors;
     final at = label.indexOf(' → ');
@@ -965,7 +1084,13 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
                       tone.ink(context),
                     ),
                     subtitle: names.any((f) => f.guess) ? Text('AI’s guess', style: small) : null,
-                    secondary: IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismissAll(keys)),
+                    secondary: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _moreButton(names, busy),
+                        IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismissAll(keys)),
+                      ],
+                    ),
                   );
                 }(),
             ],
@@ -989,15 +1114,13 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
                     '' => null,
                     final line => Text(line, style: small),
                   },
-                  secondary: f.type == TidyFix.placeType
-                      ? Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(icon: const Icon(Icons.edit_outlined), tooltip: 'Add what you had', onPressed: busy ? null : () => _openFix(f)),
-                            IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismiss(f.key)),
-                          ],
-                        )
-                      : IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismiss(f.key)),
+                  secondary: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _moreButton([f], busy),
+                      IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismiss(f.key)),
+                    ],
+                  ),
                 ),
             ],
           );
@@ -1116,4 +1239,124 @@ class _LogView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The entries behind a suggestion, newest first: tap one to open its day,
+/// or the pencil to change the entry itself.
+class _EntriesSheet extends StatelessWidget {
+  const _EntriesSheet({required this.title, required this.entries});
+
+  final String title;
+  final List<MealEntry> entries;
+
+  static final _date = DateFormat('EEE d MMM y');
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.theme.colors;
+    final n = entries.length;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+              child: Text(title, style: uiText(17, FontWeight.w700, c.foreground)),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                n == 0 ? 'No entries left with this name.' : '${n == 1 ? '1 entry' : '$n entries'}. Open a day to see it all, or change the entry itself.',
+                style: uiText(13, FontWeight.w400, c.mutedForeground),
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final m in entries)
+                    ListTile(
+                      title: Text(_date.format(m.date), style: uiText(14, FontWeight.w500, c.foreground)),
+                      subtitle: Text(
+                        [m.name, if (m.timeKnown) DateFormat.Hm().format(m.time)].join(' · '),
+                        style: uiText(13, FontWeight.w400, c.mutedForeground),
+                      ),
+                      onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => TodayScreen(day: m.date))),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.edit_outlined),
+                        tooltip: 'Change this entry',
+                        onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => AddMealScreen(entry: m))),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Corrects a suggestion: a text (brand, name, foods), an amount, or a kind.
+/// Pops (text, how many, kind).
+class _FixEditor extends StatefulWidget {
+  const _FixEditor({required this.title, this.label, this.help, required this.text, this.count, this.kind});
+
+  final String title;
+  final String? label, help;
+  final String text;
+  final int? count;
+  final String? kind;
+
+  @override
+  State<_FixEditor> createState() => _FixEditorState();
+}
+
+class _FixEditorState extends State<_FixEditor> {
+  late final _text = TextEditingController(text: widget.text);
+  late final _count = TextEditingController(text: '${widget.count ?? ''}');
+  late String _kind = widget.kind ?? 'snack';
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _count.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (widget.kind != null)
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final k in const ['meal', 'snack', 'drink'])
+                    ChoiceChip(label: Text('A $k'), selected: _kind == k, onSelected: (_) => setState(() => _kind = k)),
+                ],
+              ),
+            if (widget.label != null)
+              TextField(
+                controller: _text,
+                autofocus: true,
+                textCapitalization: TextCapitalization.words,
+                decoration: InputDecoration(labelText: widget.label, helperText: widget.help, helperMaxLines: 2),
+              ),
+            if (widget.count != null)
+              TextField(controller: _count, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'How many')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, (_text.text.trim(), int.tryParse(_count.text.trim()), _kind)), child: const Text('Done')),
+        ],
+      );
 }
