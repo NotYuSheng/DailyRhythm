@@ -72,10 +72,11 @@ Four questions, each answered in one place.
      two vegetables). The picks are optional. Without them the food's usual
      calories are used.
 
-3. **Lines eaten together form a sitting, and the sitting is a meal or a
-   snack.**
+3. **Lines eaten together form a sitting, and the sitting is a meal, a snack
+   or a drink.**
    It's a property of the sitting, not of the food. A sitting replaces ``sideOf``
-   and the idea of a "main". A drink on its own is a snack sitting.
+   and the idea of a "main". A sitting of only drinks is a drink, without
+   being asked; one with food in it is a meal or a snack, as picked.
 
    Lines join a sitting when the user says so ("Add to this meal"). The last
    sitting from the past 30 minutes is offered as a hint, never joined
@@ -130,7 +131,7 @@ These are the test cases for the model.
    * - Kopi alone at 3pm
      - Kopi (a drink)
      - none
-     - snack
+     - drink
    * - Curry puff at 4pm
      - Curry puff
      - none
@@ -149,7 +150,8 @@ Consequences
 
 - "Is this a side?" goes away. A thing is either its own line, because it had
   its own price, or part of a line.
-- "Is kopi a meal or a drink?" goes away. It's a drink, in a lunch sitting.
+- "Is kopi a meal or a drink?" goes away. Kopi is always a drink food: with
+  lunch it's in a meal sitting, on its own at 3pm it's a drink sitting.
 - The same food bought as a set or on its own is one food. Its last price is
   remembered for each, so the set's price isn't offered for the burger alone.
 - Money is summed over lines, so a set is never counted twice, and an add-on
@@ -197,7 +199,7 @@ What maps to what
    * - Today
      - After
    * - A meal, snack or drink that isn't a side
-     - a line in its own sitting; meal or snack from ``kind``, drink becomes snack
+     - a line in its own sitting, of the same kind (meal, snack or drink)
    * - A side with a price (cost extra)
      - a line in its meal's sitting
    * - A side with no price (came with its meal)
@@ -240,13 +242,10 @@ the way logging does today.
 of the time, or its name says so, it's a drink. Otherwise it isn't, and Tidy
 up lists the ones that were drinks at least once.
 
-**Drinks become snacks, so snack counts rise.** A kopi logged a few minutes
-after lunch, but not as a side, becomes a snack sitting of its own. Day cards
-and Fun facts that count snacks would then count it. Two parts:
-
-- Tidy up offers "Part of lunch?" for lines within 30 minutes of a meal, so
-  you can join them. It never joins them by itself.
-- Counts of snacks leave out sittings that are only drinks.
+**Drinks logged near a meal.** A kopi logged a few minutes after lunch, but
+not as a side, stays a drink sitting of its own, so counts don't change. Tidy
+up offers "Part of lunch?" for lines within 30 minutes of a meal, so you can
+join them. It never joins them by itself.
 
 **Imported days have no times.** Daylio entries have no time of day, so
 nothing can be offered as "eaten together". Each becomes its own sitting.
