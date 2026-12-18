@@ -40,19 +40,64 @@ name into a main and its sides) and the meal screen the other (Comes with).
 of a meal. One field can't say both, so Tidy up keeps suggesting retags, and
 "Same food, different kinds" finds conflicts that aren't mistakes.
 
-What the tags are for
-~~~~~~~~~~~~~~~~~~~~~
+Rules
+-----
 
-Every tag must serve at least one of these, or it's noise:
+Whatever the model is, it has to follow these. They are how each decision
+below, and anything added later, is checked.
 
-- **Money**: what was paid, counted once per payment, by place and by food.
-- **Calories and health**: what was eaten, including the parts of a set.
-- **Reflection**: what was eaten, and when.
+What tagging is for
+~~~~~~~~~~~~~~~~~~~
+
+1. **Every tag serves money, calories and health, or reflection.** A tag that
+   serves none of them is noise, and isn't added.
+
+   - *Money*: what was paid, by day, place and food.
+   - *Calories and health*: what was eaten.
+   - *Reflection*: what was eaten, when, and with what.
+
+Counting
+~~~~~~~~
+
+2. **Money is counted once per payment.** A set is never counted twice, and an
+   add-on bought on top is never lost.
+3. **Calories are counted once per thing eaten,** including the parts of a set.
+4. **Unknown stays unknown.** A missing price is not $0, and a missing part is
+   not guessed. A partial log still counts, with the usual values filling in.
+
+Structure
+~~~~~~~~~
+
+5. **Each question has one answer, in one place.** If two fields can say the
+   same thing, they will disagree. That is what's wrong today.
+6. **A name is one food.** What came with it, how it was made, and how many
+   are fields and chips, never words added to the name.
+7. **Ask only what the user knows; work out the rest.** Whether a sitting is
+   only drinks, or a meal's total, is worked out, not asked.
+8. **Tags follow how people eat,** not how the database is shaped. Mixed
+   rice, a set meal, a drink from the next stall and an add-on each fit
+   without a workaround.
+
+Logging
+~~~~~~~
+
+9. **Logging is reflection.** No same-as-yesterday or usual shortcuts. Hints
+   show what's likely, and nothing is joined, added or changed without a tap.
+10. **A judgement call is the user's.** Tidy up offers it unticked. Only what a
+    rule is sure of is ticked.
+
+Data
+~~~~
+
+11. **Nothing logged is lost.** Old data keeps its money and calories when it
+    moves to a new shape, and tags no longer used are kept for metrics.
+12. **A change can be undone** until it has been checked: old fields stay
+    until a later release removes them.
 
 Decision
 --------
 
-Four questions, each answered in one place.
+Four questions, each answered in one place (rule 5).
 
 1. **A line is one thing paid for (or got) at one price.**
    Something gets its own line when it has its own price, or when it's worth
