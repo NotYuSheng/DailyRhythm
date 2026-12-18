@@ -382,6 +382,38 @@ void main() {
     expect(f.label, 'x → Chicken Rice + Teh Peng (drink) + Egg');
     expect(TidyFix.fromJson({'type': 'split', 'meal': 1, 'name': 'x', 'parts': ['A', 'B'], 'kinds': ['side', 'side']})!.kinds, isEmpty, reason: 'the first must be the main');
   });
+
+  test('a brand in the name comes out of it and onto the food; a name that is only the brand stays', () async {
+    final a = await meal("McDonald's McSpicy");
+    await meal("McDonald's McSpicy", hour: 19);
+    await meal("McDonald's", hour: 13);
+    await CatalogRepository(db).saveFood(FoodItem(name: 'Kaya Toast', brand: 'Killiney'));
+    await meal('Killiney kaya toast', hour: 8);
+    final fixes = (await tidy.check(day, day)).fixes.where((f) => f.type == TidyFix.brandNameType).toList();
+    expect({for (final f in fixes) f.label}, {
+      "McDonald's McSpicy → McSpicy, from McDonald's (2 entries)",
+      'Killiney kaya toast → Kaya Toast, from Killiney (1 entry)',
+    });
+    expect(await tidy.apply(fixes), 2);
+    final m = (await db.getMealEntry(a))!;
+    expect(m.name, 'McSpicy');
+    expect((await CatalogRepository(db).foodById(m.foodItemId!))!.brand, "McDonald's");
+    expect((await CatalogRepository(db).findFood("McDonald's McSpicy"))!.name, 'McSpicy', reason: 'the old name finds it');
+    expect([for (final e in await db.getMealEntriesByDate(day)) e.name]..sort(), ['Kaya Toast', "McDonald's", 'McSpicy', 'McSpicy']);
+    final round = TidyFix.fromJson(fixes.first.toJson())!;
+    expect((round.type, round.mainName, round.brand), (TidyFix.brandNameType, fixes.first.mainName, fixes.first.brand));
+  });
+
+  test('the AI\'s brand comes out of the name when it is in it', () async {
+    await meal('Old Chang Kee curry puff', hour: 16);
+    await meal('Curry puff', hour: 17);
+    final ai = _FakeAi((user) => jsonEncode([
+          for (final line in user.split('\n')) {'kind': 'snack', 'parts': [], 'brand': line.contains('Old') ? 'Old Chang Kee' : 'Old Chang Kee'},
+        ]));
+    final fixes = await tidy.askAi(ai, day, day);
+    expect(fixes.where((f) => f.type == TidyFix.brandNameType).single.mainName, 'Curry Puff');
+    expect(fixes.where((f) => f.type == TidyFix.brandType).single.name, 'Curry puff', reason: 'no brand in that name: the food gets it');
+  });
 }
 
 

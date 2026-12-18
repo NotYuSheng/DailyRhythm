@@ -38,7 +38,7 @@ Future<TidyChange?> applyAndOpenMeal(BuildContext context, DatabaseService db, T
 
 /// Whether a suggestion of [type] has something to correct: a ride or a
 /// side is only yes or no.
-bool tidyFixEditable(String type) => const {TidyFix.brandType, TidyFix.renameType, TidyFix.splitType, TidyFix.quantityType, TidyFix.kindType}.contains(type);
+bool tidyFixEditable(String type) => const {TidyFix.brandType, TidyFix.renameType, TidyFix.brandNameType, TidyFix.splitType, TidyFix.quantityType, TidyFix.kindType}.contains(type);
 
 /// Asks for a correction to [fixes] (one suggestion, or a group of renames
 /// to one name): another brand, name, split, amount or kind. Returns the
@@ -48,6 +48,7 @@ Future<Map<String, TidyFix>?> editTidyFixes(BuildContext context, List<TidyFix> 
   final (label, help) = switch (f.type) {
     TidyFix.brandType => ('Brand', null),
     TidyFix.renameType => ('Call ${fixes.length == 1 ? 'it' : 'them'}', null),
+    TidyFix.brandNameType => ('Call it', 'Without the brand, ${f.brand}'),
     TidyFix.splitType => ('Foods', 'The meal first, then its sides, with + between'),
     TidyFix.quantityType => ('Food', null),
     _ => ('', null),
@@ -61,7 +62,7 @@ Future<Map<String, TidyFix>?> editTidyFixes(BuildContext context, List<TidyFix> 
       text:
           switch (f.type) {
             TidyFix.brandType => f.brand,
-            TidyFix.renameType => f.mainName,
+            TidyFix.renameType || TidyFix.brandNameType => f.mainName,
             TidyFix.splitType => f.parts.join(' + '),
             TidyFix.quantityType => f.parts.first,
             _ => null,
@@ -83,6 +84,7 @@ Future<Map<String, TidyFix>?> editTidyFixes(BuildContext context, List<TidyFix> 
       if (switch (x.type) {
             TidyFix.brandType when text.isNotEmpty => TidyFix.brand(name: x.name!, brand: text),
             TidyFix.renameType when text.isNotEmpty => TidyFix.rename(name: x.name!, to: text, count: x.count ?? 0),
+            TidyFix.brandNameType when text.isNotEmpty => TidyFix.brandName(name: x.name!, to: text, brand: x.brand!, count: x.count ?? 0),
             TidyFix.splitType when parts.length > 1 => TidyFix.split(
               mealId: x.mealId!,
               name: x.name!,
