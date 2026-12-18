@@ -150,11 +150,37 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
     await _answer(_sayYes);
   }
 
-  /// Corrects the suggestion; nothing changes until it's answered (again).
+  /// Corrects the suggestion. One about an entry opens it as the
+  /// suggestion leaves it, to change anything: saved, that's the answer;
+  /// left, it's as it was (an earlier answer stands). One by name (brand,
+  /// rename) is corrected in a dialog and answered after.
   Future<void> _correct(TidyFix fix) async {
-    final changed = await editTidyFixes(context, [fix]);
-    if (changed == null || !mounted) return;
-    setState(() => _fixes[_index] = changed[fix.key]!);
+    if (!tidyFixOpensMeal(fix)) {
+      final changed = await editTidyFixes(context, [fix]);
+      if (changed == null || !mounted) return;
+      setState(() => _fixes[_index] = changed[fix.key]!);
+      return;
+    }
+    final i = _index, before = _answers[i];
+    setState(() => _busy = true);
+    try {
+      if (!await _clear(i) || !mounted) return;
+      final change = await applyAndOpenMeal(context, ref.read(databaseProvider), fix);
+      if (!mounted) return;
+      invalidateDayLog(ref, fix.date ?? DateTime.now());
+      if (change != null) {
+        widget.handled.add(fix.key);
+        _answers[i] = _Answer.edited;
+        _go(i + 1);
+        return;
+      }
+      // Left without saving: back to the earlier answer.
+      if (before == _Answer.yes) await _sayYes(fix);
+      if (before == _Answer.no) await _sayNo(fix);
+      if (before == _Answer.skipped || before == _Answer.edited) _answers[i] = before!;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -206,7 +232,7 @@ class _TidyReviewScreenState extends ConsumerState<TidyReviewScreen> {
                           () => _fixes[_index] = TidyFix.split(mealId: fix.mealId!, name: fix.name!, date: fix.date, parts: parts, kinds: kinds),
                         ),
                 ),
-                if (tidyFixEditable(fix.type) && fix.type != TidyFix.kindType)
+                if (tidyFixOpensMeal(fix) || tidyFixEditable(fix.type))
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton.icon(

@@ -1512,8 +1512,9 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
       ref.invalidate(foodCaloriesProvider);
       ref.invalidate(foodHealthTagsProvider);
 
+      // True: saved (Tidy up keeps a change made here only then).
       if (mounted) {
-        Navigator.pop(context);
+        Navigator.pop(context, true);
       }
     } catch (e) {
       if (mounted) {
@@ -1534,7 +1535,7 @@ class _AddMealScreenState extends ConsumerState<AddMealScreen> {
     if (!mounted) return;
 
     final messenger = ScaffoldMessenger.of(context);
-    Navigator.pop(context);
+    Navigator.pop(context, true);
     messenger.showSnackBar(const SnackBar(content: Text('Deleted'), duration: Duration(seconds: 2)));
   }
 }

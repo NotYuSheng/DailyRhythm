@@ -693,13 +693,30 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
         enabled: !busy,
         onSelected: (run) => run(),
         itemBuilder: (_) => [
-          if (tidyFixEditable(fixes.first.type))
+          if (fixes.length == 1 && tidyFixOpensMeal(fixes.first))
+            PopupMenuItem(value: () => _changeInMeal(fixes.first), child: const ListTile(leading: Icon(Icons.edit_outlined), title: Text('Change this suggestion')))
+          else if (tidyFixEditable(fixes.first.type))
             PopupMenuItem(value: () => _editFix(fixes), child: const ListTile(leading: Icon(Icons.edit_outlined), title: Text('Change this suggestion'))),
           if (fixes.first.type == TidyFix.placeType)
             PopupMenuItem(value: () => _openFix(fixes.first), child: const ListTile(leading: Icon(Icons.restaurant_outlined), title: Text('Add what you had'))),
           PopupMenuItem(value: () => _showEntries(fixes), child: const ListTile(leading: Icon(Icons.event_note_outlined), title: Text('See the entries'))),
         ],
       );
+
+  /// Applies a suggestion and opens its meal as it leaves it, to change
+  /// anything; saved, it's done and leaves the list, left, it's undone.
+  Future<void> _changeInMeal(TidyFix fix) async {
+    final change = await applyAndOpenMeal(context, ref.read(databaseProvider), fix);
+    if (!mounted) return;
+    invalidateDayLog(ref, fix.date ?? DateTime.now());
+    final r = _report;
+    if (change == null || r == null) return;
+    setState(() {
+      _picked.remove(fix.key);
+      _report = TidyReport(fixes: [for (final x in r.fixes) if (x.key != fix.key) x], flags: r.flags);
+      _leaveIfDone();
+    });
+  }
 
   /// A snack, drink or meal suggestion set to what it really was, and ticked.
   void _setKind(TidyFix fix, String kind) {
