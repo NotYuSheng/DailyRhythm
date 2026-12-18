@@ -4,16 +4,20 @@ import '../../meals/domain/drinks.dart';
 /// was a snack, a name that was two foods, a side logged on its own, a
 /// quantity written in the name, a food's brand.
 class TidyFix {
-  const TidyFix._(this.type, {this.mealId, this.name, this.date, this.kind, this.parts = const [], this.mainId, this.mainName, this.brand, this.count, this.guess = false, this.typo = false});
+  const TidyFix._(this.type, {this.mealId, this.name, this.date, this.kind, this.parts = const [], this.mainId, this.mainName, this.brand, this.count, this.guess = false, this.typo = false, this.kinds = const []});
 
   /// Meal [mealId] ([name]) was a [kind].
   const TidyFix.kind({required int mealId, required String name, DateTime? date, required String kind})
     : this._(kindType, mealId: mealId, name: name, date: date, kind: kind);
 
   /// Meal [mealId] ([name]) was [parts]: the first is the meal, the rest its
-  /// sides.
-  const TidyFix.split({required int mealId, required String name, DateTime? date, required List<String> parts})
-    : this._(splitType, mealId: mealId, name: name, date: date, parts: parts);
+  /// sides. [kinds], when given, goes with [parts]: the meal's kind (meal,
+  /// snack or drink), then [sidePart] or drink for each of the rest.
+  const TidyFix.split({required int mealId, required String name, DateTime? date, required List<String> parts, List<String> kinds = const []})
+    : this._(splitType, mealId: mealId, name: name, date: date, parts: parts, kinds: kinds);
+
+  /// In [kinds], a part that's a side of the meal (not a drink).
+  static const sidePart = 'side';
 
   /// Meal [mealId] ([name]) was a side of [mainId] ([mainName]).
   const TidyFix.side({required int mealId, required String name, DateTime? date, required int mainId, required String mainName})
@@ -67,6 +71,16 @@ class TidyFix {
   final String? brand;
   final int? count;
 
+  /// For a split: what each part is (see [TidyFix.split]); empty for the
+  /// usual (the meal as logged, drinks by name, the rest sides).
+  final List<String> kinds;
+
+  /// [kinds], or the usual ones when none were given; [mealKind] is the
+  /// entry's kind as logged.
+  List<String> splitKinds([String mealKind = 'meal']) => kinds.length == parts.length && parts.isNotEmpty
+      ? kinds
+      : [mealKind, for (final p in parts.skip(1)) Drinks.isDrink(p) ? 'drink' : sidePart];
+
   /// Suggested by the AI (or a suggestions file) rather than by a rule:
   /// likelier to be wrong, so not ticked until the user says yes.
   final bool guess;
@@ -76,7 +90,7 @@ class TidyFix {
   final bool typo;
 
   /// The same suggestion, marked as the AI's.
-  TidyFix asGuess() => TidyFix._(type, mealId: mealId, name: name, date: date, kind: kind, parts: parts, mainId: mainId, mainName: mainName, brand: brand, count: count, guess: true, typo: typo);
+  TidyFix asGuess() => TidyFix._(type, mealId: mealId, name: name, date: date, kind: kind, parts: parts, mainId: mainId, mainName: mainName, brand: brand, count: count, guess: true, typo: typo, kinds: kinds);
 
   /// Identifies it, so a dismissed one isn't offered again.
   String get key => switch (type) {
@@ -88,7 +102,10 @@ class TidyFix {
   /// What it changes, in a line.
   String get label => switch (type) {
     kindType => '$name → a $kind',
-    splitType => '$name → ${parts.first} + ${[for (final p in parts.skip(1)) Drinks.isDrink(p) ? '$p (drink)' : p].join(' + ')}',
+    splitType => () {
+        final k = splitKinds();
+        return '$name → ${[for (final (i, p) in parts.indexed) i == 0 ? (kinds.isNotEmpty && k[0] != 'meal' ? '$p (${k[0]})' : p) : (k[i] == 'drink' ? '$p (drink)' : p)].join(' + ')}';
+      }(),
     sideType => '$name → a side of $mainName',
     quantityType => '$name → $count × ${parts.first}',
     placeType => '$name → a meal there, dish unknown',
@@ -104,6 +121,7 @@ class TidyFix {
     if (date != null) 'date': date!.toIso8601String().substring(0, 10),
     'kind': ?kind,
     if (parts.isNotEmpty) 'parts': parts,
+    if (kinds.isNotEmpty) 'kinds': kinds,
     'of': ?mainId,
     'ofName': ?mainName,
     'brand': ?brand,
@@ -130,11 +148,19 @@ class TidyFix {
     return j['guess'] == true ? marked.asGuess() : marked;
   }
 
+  static TidyFix _split(int meal, String name, DateTime? date, List<String> parts, Object? kinds) {
+    final k = [for (final x in kinds is List ? kinds : const []) if (x is String) x];
+    final valid = k.length == parts.length &&
+        const {'meal', 'snack', 'drink'}.contains(k.first) &&
+        k.skip(1).every((x) => x == sidePart || x == 'drink');
+    return TidyFix.split(mealId: meal, name: name, date: date, parts: parts, kinds: valid ? k : const []);
+  }
+
   static TidyFix? _fromJson(Map<String, dynamic> j, String name, DateTime? date, Object? meal) {
     return switch (j['type']) {
       kindType when meal is int && (j['kind'] == 'meal' || j['kind'] == 'snack' || j['kind'] == 'drink') => TidyFix.kind(mealId: meal, name: name, date: date, kind: j['kind'] as String),
       splitType when meal is int && j['parts'] is List && (j['parts'] as List).whereType<String>().length > 1 =>
-        TidyFix.split(mealId: meal, name: name, date: date, parts: [for (final p in j['parts'] as List) if (p is String && p.trim().isNotEmpty) p.trim()]),
+        _split(meal, name, date, [for (final p in j['parts'] as List) if (p is String && p.trim().isNotEmpty) p.trim()], j['kinds']),
       sideType when meal is int && j['of'] is int => TidyFix.side(mealId: meal, name: name, date: date, mainId: j['of'] as int, mainName: (j['ofName'] as String?) ?? 'its meal'),
       quantityType when meal is int && j['count'] is int && (j['count'] as int) > 1 && j['parts'] is List && (j['parts'] as List).firstOrNull is String =>
         TidyFix.quantity(mealId: meal, name: name, date: date, food: ((j['parts'] as List).first as String).trim(), count: j['count'] as int),

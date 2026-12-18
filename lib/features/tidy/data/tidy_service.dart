@@ -407,9 +407,9 @@ class TidyService {
     for (final m in meals) {
       final a = answers[m.name];
       if (a == null) continue;
-      final parts = [for (final p in (a['parts'] as List?) ?? const []) if (p is String && p.trim().isNotEmpty) tidyName(p.trim())];
+      final (parts, kinds) = _parts(a);
       if (parts.length > 1 && !hasSides.contains(m.id)) {
-        fixes.add(TidyFix.split(mealId: m.id!, name: m.name, date: m.date, parts: parts));
+        fixes.add(TidyFix.split(mealId: m.id!, name: m.name, date: m.date, parts: parts, kinds: kinds));
       }
       // A name with a food and a drink is split, not made a drink.
       if (a['kind'] case final kind? when (kind == MealKind.snack || (kind == MealKind.drink && drinkIn(m.name) == null)) && m.kind != kind) {
@@ -450,9 +450,34 @@ class TidyService {
     }
   }
 
+  /// An answer's parts, the meal first, with what each is (meal, snack or
+  /// drink for the meal; side or drink for the rest), or no kinds when the
+  /// answer didn't say. Parts come as names or as {"name", "kind"}.
+  static (List<String>, List<String>) _parts(Map<String, dynamic> a) {
+    final parts = <String>[], kinds = <String>[];
+    for (final p in (a['parts'] as List?) ?? const []) {
+      final (name, kind) = switch (p) {
+        final String n => (n, null),
+        {'name': final String n} => (n, p['kind']),
+        _ => (null, null),
+      };
+      if (name == null || name.trim().isEmpty) continue;
+      parts.add(tidyName(name.trim()));
+      final first = kinds.isEmpty && parts.length == 1;
+      kinds.add(switch (kind) {
+        MealKind.drink => MealKind.drink,
+        MealKind.meal || MealKind.snack when first => kind as String,
+        _ when first => (a['kind'] is String && MealKind.all.contains(a['kind'])) ? a['kind'] as String : MealKind.meal,
+        _ => Drinks.isDrink(name) ? MealKind.drink : TidyFix.sidePart,
+      });
+    }
+    final said = ((a['parts'] as List?) ?? const []).any((p) => p is Map);
+    return (parts, said ? kinds : const []);
+  }
+
   /// What an answer suggests for [name], in a line, or null for nothing.
   static String? _describe(String name, Map<String, dynamic> a) {
-    final parts = [for (final p in (a['parts'] as List?) ?? const []) if (p is String && p.trim().isNotEmpty) p.trim()];
+    final parts = _parts(a).$1;
     final kind = a['kind'];
     final brand = a['brand'];
     final bits = [
@@ -466,8 +491,10 @@ class TidyService {
   static const _prompt =
       'You tidy a food diary from Singapore. For each line (one food as logged) answer:\n'
       '- "kind": "meal", "snack" (desserts, bread, kueh, fruit, small bites) or "drink" (coffee, tea, juice, soft drinks, bubble tea, beer, wine).\n'
-      '- "parts": only when the line joins separately ordered items ("McSpicy with 4 pc nuggets" -> ["McSpicy", "4 pc nuggets"]), '
-      'the main first; [] for one dish even with "and"/"with" ("Fish and chips", "Chicken rice", "Maggi with egg").\n'
+      '- "parts": only when the line joins separately ordered items: a meal with its sides and drinks, the main first, '
+      'each {"name": ..., "kind": ...}: the main "meal", "snack" or "drink", each other "side" or "drink" '
+      '("McSpicy with 4 pc nuggets and Coke" -> [{"name": "McSpicy", "kind": "meal"}, {"name": "4 pc nuggets", "kind": "side"}, {"name": "Coke", "kind": "drink"}]); '
+      '[] for one dish even with "and"/"with" ("Fish and chips", "Chicken rice", "Maggi with egg").\n'
       '- "brand": the chain or brand it is clearly from ("McDonald\'s", "KFC", "Old Chang Kee"), or null for a generic dish.\n'
       'Reply with only a JSON array, one object per line in order: {"kind": ..., "parts": [...], "brand": ...}.';
 
@@ -680,8 +707,20 @@ class TidyService {
         case TidyFix.splitType when meal != null && !meal.isSide:
           // Foods first: the catalog has its own transactions.
           final foodIds = [for (final part in fix.parts) await catalog.saveFood(FoodItem(name: part))];
+          final kinds = fix.splitKinds(meal.kind);
+          final mainKind = kinds.first;
           await db.transaction((txn) async {
-            await txn.update('meal_entries', {'name': tidyName(fix.parts.first), 'food_item_id': foodIds.first}, where: 'id = ?', whereArgs: [meal.id]);
+            await txn.update(
+              'meal_entries',
+              {
+                'name': tidyName(fix.parts.first),
+                'food_item_id': foodIds.first,
+                'kind': mainKind,
+                if (mainKind == MealKind.drink) 'alcohol': Drinks.isAlcohol(fix.parts.first) ? 1 : 0,
+              },
+              where: 'id = ?',
+              whereArgs: [meal.id],
+            );
             for (final (j, part) in fix.parts.indexed.skip(1)) {
               final food = foodIds[j];
               await txn.insert(
@@ -694,9 +733,9 @@ class TidyService {
                   foodItemId: food,
                   currency: meal.currency,
                   timeKnown: meal.timeKnown,
-                  // A drink stays a drink, whatever its meal is.
-                  kind: Drinks.isDrink(part) ? MealKind.drink : meal.kind,
-                  alcohol: Drinks.isAlcohol(part),
+                  // A drink stays a drink; a side is what its meal is.
+                  kind: kinds[j] == MealKind.drink ? MealKind.drink : mainKind,
+                  alcohol: kinds[j] == MealKind.drink && Drinks.isAlcohol(part),
                   sideOf: meal.id,
                 ).toMap())
                   ..remove('id'),

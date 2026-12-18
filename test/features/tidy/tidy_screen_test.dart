@@ -1,6 +1,8 @@
 import 'package:daily_rhythm/features/tidy/presentation/how_tidy_works.dart';
 import 'package:daily_rhythm/features/meals/data/models/meal_entry.dart';
 import 'package:daily_rhythm/features/meals/presentation/screens/add_meal_screen.dart';
+import 'package:daily_rhythm/features/tidy/domain/tidy_item.dart';
+import 'package:daily_rhythm/features/tidy/presentation/tidy_review_screen.dart';
 import 'package:daily_rhythm/features/tidy/presentation/tidy_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -371,5 +373,33 @@ void main() {
     await settle(tester);
     expect(find.text('All looked over'), findsOneWidget);
     expect(find.textContaining('2 changed'), findsOneWidget);
+  });
+
+  testWidgets('two foods in one: each part tagged in the review, any made the main', (tester) async {
+    SharedPreferences.setMockInitialValues({HowTidyWorks.seenKey: true});
+    final db = await openTestDatabase();
+    addTearDown(closeTestDatabase);
+    tester.view.physicalSize = const Size(360 * 3, 800 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final day = DateTime(2026, 10, 14);
+    final id = await tester.runAsync(() => db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 10, 14, 12), name: 'Fries and McSpicy')));
+    await tester.pumpWidget(ProviderScope(
+      child: MaterialApp(
+        home: TidyReviewScreen(fixes: [TidyFix.split(mealId: id!, name: 'Fries and McSpicy', date: day, parts: const ['Fries', 'McSpicy', 'Coke'])], handled: {}),
+      ),
+    ));
+    await settle(tester);
+    expect(find.text('Main meal'), findsOneWidget);
+    await tapShown(tester, find.byTooltip('Make McSpicy the main'));
+    await tester.pumpAndSettle();
+    await tapShown(tester, find.byTooltip('Coke is a drink'));
+    await tester.pumpAndSettle();
+    await tapShown(tester, find.text('Yes, change it'));
+    await settle(tester);
+    final meals = await tester.runAsync(() => db.getMealEntriesByDate(day));
+    final main = meals!.firstWhere((m) => m.id == id);
+    expect(main.name, 'McSpicy');
+    expect({for (final m in meals) if (m.sideOf == id) m.name: m.kind}, {'Fries': 'meal', 'Coke': 'drink'});
   });
 }
