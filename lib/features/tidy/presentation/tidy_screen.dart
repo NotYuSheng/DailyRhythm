@@ -60,7 +60,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
   /// The part being worked through (a [TidyFix] type, [_typos] or
   /// [_flags]); null shows the list of parts.
   String? _part;
-  static const _typos = 'typo', _flags = 'flags';
+  static const _typos = 'typo', _flags = 'flags', _mixed = 'mixed';
 
   /// The parts, in the order they're best done: names before the rest.
   static const _parts = [
@@ -69,6 +69,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     _typos,
     TidyFix.brandNameType,
     TidyFix.kindType,
+    _mixed,
     TidyFix.splitType,
     TidyFix.sideType,
     TidyFix.quantityType,
@@ -78,10 +79,15 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
   ];
 
   /// Which part [fix] is in: typos apart from other renames.
-  static String partOf(TidyFix fix) => fix.type == TidyFix.renameType && fix.typo ? _typos : fix.type;
+  static String partOf(TidyFix fix) => fix.type == TidyFix.renameType && fix.typo
+      ? _typos
+      : fix.mixed
+      ? _mixed
+      : fix.type;
 
   static String _title(String part) => switch (part) {
     _typos => 'Typos in names',
+    _mixed => 'Same food, different kinds',
     _flags => 'Worth a look',
     _ => TidyFix.titles[part] ?? part,
   };
@@ -92,7 +98,8 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     TidyFix.renameType: 'Other names',
     _typos: 'Typos',
     TidyFix.kindType: 'Snacks & drinks',
-    TidyFix.splitType: 'Two in one',
+    _mixed: 'Mixed kinds',
+    TidyFix.splitType: 'Several in one',
     TidyFix.sideType: 'Sides',
     TidyFix.quantityType: 'Quantities',
     TidyFix.placeType: 'Just a place',
@@ -170,7 +177,9 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     if (!mounted) return;
     setState(() {
       // Brand in the name came after Brands: looked for wherever brands are.
-      if (look != null) _lookFor = {...look.where(_parts.contains), if (look.contains(TidyFix.brandType)) TidyFix.brandNameType};
+      if (look != null) {
+        _lookFor = {...look.where(_parts.contains), if (look.contains(TidyFix.brandType)) TidyFix.brandNameType, if (look.contains(TidyFix.kindType)) _mixed};
+      }
       _lastApply = last;
       final report = session == null ? null : TidyReport.fromJson(session['report'] as Map<String, dynamic>? ?? const {});
       if (session != null && report != null && !report.isEmpty) {
@@ -422,7 +431,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
           ..clear()
           ..addAll([
             for (final f in report.fixes)
-              if (!f.guess && f.type != TidyFix.renameType && f.type != TidyFix.brandNameType && f.type != TidyFix.rideType) f.key,
+              if (!f.guess && !f.mixed && f.type != TidyFix.renameType && f.type != TidyFix.brandNameType && f.type != TidyFix.rideType) f.key,
           ]);
       }
     });
@@ -460,12 +469,11 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
       for (final f in report.fixes)
         if (!fixes.contains(f)) f,
     ];
-    final messenger = ScaffoldMessenger.of(context);
     final before = (report, {..._picked});
     setState(() => _progress = 'Applying…');
     await _keepAwake(true);
     try {
-      final applied = await _service.apply(
+      await _service.apply(
         fixes,
         progress: (done, total) {
           if (mounted) setState(() => _progress = 'Applying $done of $total…');
@@ -481,13 +489,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
           _lastApply = last;
         });
       }
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('Tidied $applied ${applied == 1 ? 'entry' : 'entries'}'),
-          duration: const Duration(seconds: 8),
-          action: SnackBarAction(label: 'Undo', onPressed: _undo),
-        ),
-      );
+      // No popup: the list shows it's done, and Undo is in the menu.
     } finally {
       await _keepAwake(false);
       if (mounted) setState(() => _progress = null);
@@ -648,6 +650,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     TidyFix.placeType => (Icons.storefront_outlined, DayTone.food),
     TidyFix.rideType => (Icons.local_taxi_outlined, DayTone.ride),
     TidyFix.renameType => (Icons.drive_file_rename_outline, DayTone.tag),
+    _mixed => (Icons.rule, DayTone.food),
     _ => (Icons.sell_outlined, DayTone.tag),
   };
 
@@ -721,14 +724,15 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
     });
   }
 
-  /// A snack, drink or meal suggestion set to what it really was, and ticked.
-  void _setKind(TidyFix fix, String kind) {
+  /// A snack, drink or meal suggestion set to what it really was, for every
+  /// entry of the food, and ticked.
+  void _setKind(List<TidyFix> same, String kind) {
     final r = _report;
     if (r == null) return;
-    final to = TidyFix.kind(mealId: fix.mealId!, name: fix.name!, date: fix.date, kind: kind);
+    final to = {for (final f in same) f.key: TidyFix.kind(mealId: f.mealId!, name: f.name!, date: f.date, kind: kind, mixed: f.mixed, note: f.note)};
     setState(() {
-      _report = TidyReport(fixes: [for (final x in r.fixes) x.key == fix.key ? to : x], flags: r.flags);
-      _picked.add(fix.key);
+      _report = TidyReport(fixes: [for (final x in r.fixes) to[x.key] ?? x], flags: r.flags);
+      _picked.addAll(to.keys);
     });
   }
 
@@ -847,10 +851,10 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
                   title: Text('Ask my AI too', style: uiText(14, FontWeight.w600, c.foreground)),
                   subtitle: Text(
                     ai == null
-                        ? 'Set up the AI assistant in Me > Connections to find snacks, two foods in one name and brands'
+                        ? 'Set up the AI assistant in Me > Connections to find snacks, several foods in one name and brands'
                         : !_lookFor.any(_aiParts.contains)
                         ? 'Helps with snacks, two in one and brands; none of them is picked, so it isn’t asked'
-                        : 'Finds snacks, two foods in one name and brands. Sends only the foods’ names',
+                        : 'Finds snacks, several foods in one name and brands. Sends only the foods’ names',
                     style: small,
                   ),
                   value: _askAi && ai != null,
@@ -952,7 +956,7 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
           final count = key == _flags ? report.flags.length : fixes.length;
           if (count == 0) continue;
           final ticked = fixes.where((f) => _picked.contains(f.key)).length;
-          final guesses = fixes.where((f) => f.guess || f.typo || f.type == TidyFix.renameType || f.type == TidyFix.brandNameType || f.type == TidyFix.rideType).length;
+          final guesses = fixes.where((f) => f.guess || f.typo || f.mixed || f.type == TidyFix.renameType || f.type == TidyFix.brandNameType || f.type == TidyFix.rideType).length;
           final (icon, tone) = key == _flags ? (Icons.visibility_outlined, DayTone.learn) : _look(key == _typos ? TidyFix.renameType : key);
           tiles.add(
             ListTile(
@@ -1030,6 +1034,8 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
                 ? 'A letter or two apart, so maybe a typo, maybe another food: tick the typos'
                 : type == TidyFix.renameType
                 ? 'Word order can change the food (egg fried rice, fried egg rice): tick the ones that are the same'
+                : type == _mixed
+                ? 'Logged as one kind mostly, another now and then: pick what each food is, for all its entries'
                 : type == TidyFix.brandNameType
                 ? 'The brand moves onto the food, and the name keeps the dish. A name that’s only the brand stays as it is'
                 : guesses == 0
@@ -1084,53 +1090,67 @@ class _TidyScreenState extends ConsumerState<TidyScreen> {
             ],
           );
         } else {
+          // One row a food: its entries with the same suggestion, answered together.
           _paged(
             type,
-            group,
+            TidyFix.together(group),
             children,
             build: (page) => [
-              for (final f in page)
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  activeColor: tone.ink(context),
-                  value: _picked.contains(f.key),
-                  onChanged: busy ? null : (on) => setState(() => on! ? _picked.add(f.key) : _picked.remove(f.key)),
-                  title: _change(f.label, tone.ink(context)),
-                  subtitle: switch ([if (f.date != null) date.format(f.date!), if (f.guess) 'AI’s guess', if (f.typo) 'Maybe a typo'].join(' · ')) {
-                    final line when f.type == TidyFix.kindType => Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (line.isNotEmpty) Text(line, style: small),
-                          const SizedBox(height: 4),
-                          Wrap(
-                            spacing: 6,
+              for (final same in page)
+                () {
+                  final f = same.first;
+                  final keys = {for (final x in same) x.key};
+                  final ticked = keys.where(_picked.contains).length;
+                  final dates = [for (final x in same) ?x.date]..sort();
+                  final line = [
+                    if (dates.isNotEmpty) dates.length == 1 ? date.format(dates.first) : '${dates.length} entries, ${date.format(dates.first)} – ${date.format(dates.last)}',
+                    ?f.note,
+                    if (f.guess) 'AI’s guess',
+                    if (f.typo) 'Maybe a typo',
+                  ].join(' · ');
+                  return CheckboxListTile(
+                    dense: true,
+                    tristate: same.length > 1,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    activeColor: tone.ink(context),
+                    value: ticked == keys.length ? true : (ticked == 0 ? false : null),
+                    onChanged: busy ? null : (_) => setState(() => ticked == keys.length ? _picked.removeAll(keys) : _picked.addAll(keys)),
+                    title: _change(f.label, tone.ink(context)),
+                    subtitle: f.type == TidyFix.kindType
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              for (final k in MealKind.all)
-                                ChoiceChip(
-                                  label: Text(k),
-                                  visualDensity: VisualDensity.compact,
-                                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                  selected: f.kind == k,
-                                  tooltip: 'It was a $k',
-                                  onSelected: busy ? null : (_) => _setKind(f, k),
-                                ),
+                              if (line.isNotEmpty) Text(line, style: small),
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 6,
+                                children: [
+                                  for (final k in MealKind.all)
+                                    ChoiceChip(
+                                      label: Text(k),
+                                      visualDensity: VisualDensity.compact,
+                                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      selected: f.kind == k,
+                                      tooltip: 'It was a $k',
+                                      onSelected: busy ? null : (_) => _setKind(same, k),
+                                    ),
+                                ],
+                              ),
                             ],
-                          ),
-                        ],
-                      ),
-                    '' => null,
-                    final line => Text(line, style: small),
-                  },
-                  secondary: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _moreButton([f], busy),
-                      IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismiss(f.key)),
-                    ],
-                  ),
-                ),
+                          )
+                        : line.isEmpty
+                        ? null
+                        : Text(line, style: small),
+                    secondary: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _moreButton(same, busy),
+                        IconButton(icon: const Icon(Icons.close), tooltip: 'Not this one', onPressed: () => _dismissAll(keys)),
+                      ],
+                    ),
+                  );
+                }(),
             ],
           );
         }

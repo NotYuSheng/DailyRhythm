@@ -41,7 +41,7 @@ class TidyService {
     caseSensitive: false,
   );
 
-  /// Names that may be two foods: "X with Y", "X w Y", "X + Y", "X, Y".
+  /// Names that may be several foods: "X with Y", "X w Y", "X + Y", "X, Y".
   static final _combined = RegExp(r'\s(?:w/?|with|\+|&)\s|,\s*\S', caseSensitive: false);
 
   static const _filler = {'with', 'w', 'and', 'n', 'of', 'the', 'a'};
@@ -196,7 +196,7 @@ class TidyService {
           flags.add(TidyFlag(mealId: m.id!, name: m.name, date: m.date, reason: 'A number in the name; how many?'));
         }
         if (withDrink == null && _combined.hasMatch(m.name) && !hasSides.contains(m.id)) {
-          flags.add(TidyFlag(mealId: m.id!, name: m.name, date: m.date, reason: 'May be two foods; the AI can split it'));
+          flags.add(TidyFlag(mealId: m.id!, name: m.name, date: m.date, reason: 'May be more than one food; the AI can split it'));
         }
         // Same food twice within a couple of minutes.
         if (i > 0 && day[i - 1].name.toLowerCase() == m.name.toLowerCase() && m.time.difference(day[i - 1].time).inMinutes.abs() <= 2) {
@@ -213,6 +213,11 @@ class TidyService {
         }
       }
     }
+    final taken = {for (final f in fixes) f.key};
+    fixes.addAll([
+      for (final f in await _mixedKinds(meals))
+        if (!taken.contains(f.key)) f,
+    ]);
     final renames = await _renames({for (final m in meals) m.name});
     fixes.insertAll(0, renames);
     fixes.addAll(await _brandsInNames({for (final m in meals) if (!m.placeOnly) m.name}, brands, skip: {for (final f in renames) f.name!}));
@@ -220,6 +225,31 @@ class TidyService {
       fixes: [for (final f in fixes) if (!skip.contains(f.key)) f],
       flags: [for (final f in flags) if (!skip.contains(f.key)) f],
     );
+  }
+
+  /// A food logged as different kinds (a drink mostly, a snack now and
+  /// then): the odd ones among [inRange] to the kind it usually is, when
+  /// one kind is at least 60% of 3 or more times. Sides go by their meal,
+  /// so only meals on their own count.
+  Future<List<TidyFix>> _mixedKinds(List<MealEntry> inRange) async {
+    final db = await _db.database;
+    final byName = <String, Map<String, int>>{};
+    for (final r in await db.rawQuery('SELECT LOWER(TRIM(name)) AS n, kind, COUNT(*) AS c FROM meal_entries WHERE side_of IS NULL AND place_only = 0 GROUP BY n, kind')) {
+      (byName[r['n'] as String] ??= {})[r['kind'] as String? ?? MealKind.meal] = (r['c'] as num).toInt();
+    }
+    final usual = <String, (String, int, int)>{};
+    for (final MapEntry(key: name, value: kinds) in byName.entries) {
+      if (kinds.length < 2) continue;
+      final total = kinds.values.fold(0, (a, b) => a + b);
+      final top = kinds.entries.reduce((a, b) => a.value >= b.value ? a : b);
+      if (total >= 3 && top.value / total >= 0.6) usual[name] = (top.key, top.value, total);
+    }
+    return [
+      for (final m in inRange)
+        if (!m.isSide && !m.placeOnly)
+          if (usual[m.name.trim().toLowerCase()] case (final kind, final n, final total) when m.kind != kind)
+            TidyFix.kind(mealId: m.id!, name: m.name, date: m.date, kind: kind, mixed: true, note: 'Usually a $kind: $n of $total times'),
+    ];
   }
 
   /// Names among [inRange] that start or end with a chain's name (or a
@@ -349,7 +379,7 @@ class TidyService {
   }
 
   /// Asks the AI about the foods' names (only the names are sent): meal or
-  /// snack, two foods in one, and brand.
+  /// snack, several foods in one, and brand.
   Future<List<TidyFix>> askAi(AiClient ai, DateTime start, DateTime end, {TidyProgress? progress, void Function(String line)? log, bool Function()? stopped}) async {
     final meals = [for (final m in await _meals(start, end)) if (!m.isSide) m];
     final hasSides = {for (final m in await _meals(start, end)) ?m.sideOf};
@@ -568,9 +598,13 @@ class TidyService {
   /// Applies one suggestion and notes the rows it changed, so it can be
   /// taken back on its own later ([takeBack]). Returns how many changed
   /// something (0 or 1) and the change.
-  Future<(int, TidyChange)> applyOne(TidyFix fix) async {
+  Future<(int, TidyChange)> applyOne(TidyFix fix) => applyTogether([fix]);
+
+  /// [applyOne] for several at once (one food's entries), taken back
+  /// together.
+  Future<(int, TidyChange)> applyTogether(List<TidyFix> fixes) async {
     final before = await _rows();
-    final applied = await apply([fix]);
+    final applied = await apply(fixes);
     final after = await _rows();
     final was = <String, Map<int, Map<String, Object?>?>>{}, now = <String, Map<int, Map<String, Object?>?>>{};
     for (final t in _undoTables) {
@@ -771,10 +805,11 @@ class TidyService {
                   foodItemId: food,
                   currency: meal.currency,
                   timeKnown: meal.timeKnown,
-                  // A drink stays a drink; a side is what its meal is.
-                  kind: kinds[j] == MealKind.drink ? MealKind.drink : mainKind,
-                  alcohol: kinds[j] == MealKind.drink && Drinks.isAlcohol(part),
-                  sideOf: meal.id,
+                  // A drink stays a drink; a side is what its meal is; a part
+                  // on its own is its own kind, at the same time, not a side.
+                  kind: TidyFix.ownKind(kinds[j]) ?? (kinds[j] == MealKind.drink ? MealKind.drink : mainKind),
+                  alcohol: (kinds[j] == MealKind.drink || TidyFix.ownKind(kinds[j]) == MealKind.drink) && Drinks.isAlcohol(part),
+                  sideOf: TidyFix.ownKind(kinds[j]) == null ? meal.id : null,
                 ).toMap())
                   ..remove('id'),
               );

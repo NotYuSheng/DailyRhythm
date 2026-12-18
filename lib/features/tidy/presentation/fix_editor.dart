@@ -161,7 +161,7 @@ class _TidyFixEditorState extends State<TidyFixEditor> {
       _kinds = [
         for (final (i, p) in parts.indexed)
           switch (was[p.toLowerCase()]) {
-            final k? when i == 0 => k == TidyFix.sidePart ? MealKind.meal : k,
+            final k? when i == 0 => TidyFix.ownKind(k) ?? (k == TidyFix.sidePart ? MealKind.meal : k),
             final k? when k != MealKind.meal && k != MealKind.snack => k,
             _ when i == 0 => MealKind.meal,
             _ => Drinks.isDrink(p) ? MealKind.drink : TidyFix.sidePart,
@@ -231,8 +231,8 @@ class _TidyFixEditorState extends State<TidyFixEditor> {
 }
 
 /// The parts of a split, each tagged: the main first (a meal, a snack or a
-/// drink), then each of the rest a side or a drink. Any part can be made
-/// the main.
+/// drink), then each of the rest a side, its drink, or its own entry (a
+/// meal, snack or drink on its own). Any part can be made the main.
 class SplitPartsEditor extends StatelessWidget {
   const SplitPartsEditor({super.key, required this.parts, required this.kinds, required this.onChanged});
 
@@ -248,7 +248,8 @@ class SplitPartsEditor extends StatelessWidget {
   /// Part [i] becomes the main; the old main becomes its side (or drink).
   void _makeMain(int i) {
     final old = parts.first;
-    final mainKind = kinds.first == MealKind.drink ? MealKind.meal : kinds.first;
+    // A part on its own keeps its kind as the main; a side takes the old main's.
+    final mainKind = TidyFix.ownKind(kinds[i]) ?? (kinds.first == MealKind.drink ? MealKind.meal : kinds.first);
     onChanged(
       [
         parts[i],
@@ -292,7 +293,14 @@ class SplitPartsEditor extends StatelessWidget {
                       ? [for (final k in MealKind.all) chip('Main $k', kinds.first == k, () => _set(0, k), tooltip: '$p is the main $k')]
                       : [
                           chip('Side', kinds[i] == TidyFix.sidePart, () => _set(i, TidyFix.sidePart), tooltip: '$p is a side'),
-                          chip('Drink', kinds[i] == MealKind.drink, () => _set(i, MealKind.drink), tooltip: '$p is a drink'),
+                          chip('Its drink', kinds[i] == MealKind.drink, () => _set(i, MealKind.drink), tooltip: '$p is a drink with it'),
+                          for (final k in MealKind.all)
+                            chip(
+                              'Own $k',
+                              kinds[i] == '${TidyFix.ownPrefix}$k',
+                              () => _set(i, '${TidyFix.ownPrefix}$k'),
+                              tooltip: '$p is a $k on its own',
+                            ),
                           ActionChip(
                             label: const Text('Make main'),
                             tooltip: 'Make $p the main',

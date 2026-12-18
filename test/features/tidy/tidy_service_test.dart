@@ -414,6 +414,33 @@ void main() {
     expect(fixes.where((f) => f.type == TidyFix.brandNameType).single.mainName, 'Curry Puff');
     expect(fixes.where((f) => f.type == TidyFix.brandType).single.name, 'Curry puff', reason: 'no brand in that name: the food gets it');
   });
+
+  test('a food logged as different kinds: the odd ones go to the kind it usually is', () async {
+    for (var h = 8; h < 12; h++) {
+      await db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 10, 14, h), name: 'Popiah', kind: 'snack'));
+    }
+    final odd = await meal('popiah', hour: 15);
+    await meal('Laksa', hour: 12);
+    await db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 10, 14, 13), name: 'Kueh', kind: 'snack'));
+    await meal('Kueh', hour: 14);
+    final mixed = (await tidy.check(day, day)).fixes.where((f) => f.mixed).toList();
+    expect([for (final f in mixed) (f.mealId, f.kind, f.note)], [(odd, 'snack', 'Usually a snack: 4 of 5 times')], reason: 'Kueh is half and half: no usual kind');
+    final round = TidyFix.fromJson(mixed.single.toJson())!;
+    expect((round.mixed, round.note), (true, 'Usually a snack: 4 of 5 times'));
+    expect(TidyFix.together([...mixed, ...mixed.map((f) => f.onEntry(f))]).length, 1);
+  });
+
+  test('a part of a split can be its own entry, not a side', () async {
+    final id = await meal('Chicken rice, kopi and curry puff', hour: 12);
+    final f = TidyFix.split(mealId: id, name: 'Chicken rice, kopi and curry puff', date: day, parts: ['Chicken rice', 'Kopi', 'Curry puff'], kinds: ['meal', 'drink', 'own:snack']);
+    expect(f.label, 'Chicken rice, kopi and curry puff → Chicken rice + Kopi (drink) + Curry puff (own snack)');
+    expect(TidyFix.fromJson(f.toJson())!.kinds, ['meal', 'drink', 'own:snack']);
+    expect(await tidy.apply([f]), 1);
+    final meals = await db.getMealEntriesByDate(day);
+    final puff = meals.firstWhere((m) => m.name == 'Curry Puff');
+    expect((puff.sideOf, puff.kind), (null, 'snack'));
+    expect(meals.firstWhere((m) => m.name == 'Kopi').sideOf, id);
+  });
 }
 
 

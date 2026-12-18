@@ -31,6 +31,7 @@ const releaseNotes = [
       'Activities: a card a group in the new look, the tags you pick most stand out, Save at the top right, and a question when something you usually do on this weekday isn’t ticked.',
       'Fun facts no longer count the garden’s plants.',
       'Tidy up: saying yes to a brand works for foods logged before the food list existed, instead of saying the entry had changed.',
+      'Tidy up: the same food with the same suggestion is answered once, for every entry; a new check finds foods logged as different kinds; several foods in one name can each be a side, its drink, or its own entry; no popup after applying.',
       'Tidy up review: Open the day shows the entry with the rest of its day, and a single suggestion can be reviewed on its own.',
       'Tidy up: Brand in the name takes the brand out of a food’s name and onto the food (McDonald’s McSpicy becomes McSpicy, from McDonald’s); a name that’s only the brand stays.',
       'Tidy up: Change the suggestion opens the food as the suggestion leaves it, to change anything before you save; back out and nothing changes.',
