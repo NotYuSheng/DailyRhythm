@@ -9,12 +9,11 @@ import '../../../exercise/data/models/exercise_entry.dart';
 import '../../../exercise/domain/effort.dart';
 import '../../../garden/data/garden_repository.dart';
 import '../../../meals/data/models/meal_entry.dart';
-import '../../../garden/domain/plant.dart';
 import '../../../../shared/services/database/repositories/health_repository.dart';
 import '../models/metric_data.dart';
 
 /// What a fun fact is about, for its icon and colour.
-enum FactKind { food, newFood, spend, events, exercise, distance, sleep, logging, weekday, garden, memory }
+enum FactKind { food, newFood, spend, events, exercise, distance, sleep, logging, weekday, memory }
 
 /// One light-hearted observation about a period: a headline value and a
 /// line of detail. Facts state what was logged; they never give advice.
@@ -515,37 +514,6 @@ class FunFactsService {
         value: name,
         detail: '$n of ${perFood[name]} times on a $dayName',
         details: () async => _weekdays(db, inRange, args),
-      ));
-    }
-
-    // The garden's mix of plants.
-    final grown = [for (final g in garden) if (g.plant.logged) g.plant];
-    if (grown.length >= 3) {
-      final counts = <PlantSpecies, int>{};
-      for (final p in grown) {
-        counts[p.species] = (counts[p.species] ?? 0) + 1;
-      }
-      final mix = counts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-      // Named as they grew in a week or month; a longer period uses the family's summer name.
-      final season = last.difference(from).inDays <= 92 ? Season.of(from.add(Duration(days: last.difference(from).inDays ~/ 2))) : Season.summer;
-      facts.add(FunFact(
-        kind: FactKind.garden,
-        title: 'The garden grew',
-        details: () async => FactDetail(
-          title: 'Plants by kind',
-          rows: [
-            for (final e in mix)
-              FactRow(
-                label: e.key.label,
-                sub: e.key.pluralIn(season),
-                value: e.value,
-                valueText: '${e.value}',
-                dates: [for (final g in garden) if (g.plant.logged && g.plant.species == e.key) g.date],
-              ),
-          ],
-        ),
-        value: '${grown.length} ${grown.length == 1 ? 'plant' : 'plants'}',
-        detail: mix.take(3).map((e) => '${e.value} ${e.value == 1 ? e.key.nameIn(season) : e.key.pluralIn(season)}').join(', '),
       ));
     }
 

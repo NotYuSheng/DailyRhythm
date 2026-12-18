@@ -120,13 +120,13 @@ void main() {
     expect(facts['Longest night']!.detail, contains('Earliest start: 06:10 on 5 Mar'));
   });
 
-  test('logging run, garden mix and quiet periods', () async {
+  test('logging run and quiet periods; no garden count', () async {
     for (final d in [1, 2, 3, 4, 10]) {
       await db.upsertMoodEntry(MoodEntry(date: DateTime(2026, 3, d), timestamp: DateTime(2026, 3, d), moodLevel: d == 3 ? 5 : 3, emoji: ''));
     }
     final facts = byTitle(await FunFactsService(db).factsFor(march, today: DateTime(2026, 3, 31)));
     expect((facts['Days logged']!.value, facts['Days logged']!.detail), ('5 of 31', 'Longest run: 4 days in a row'));
-    expect(facts['The garden grew']!.detail, '5 seedlings');
+    expect(facts.containsKey('The garden grew'), isFalse);
 
     final quiet = await FunFactsService(db).factsFor(
       DateRange(start: DateTime(2026, 4, 1), end: DateTime(2026, 4, 30), label: 'April'), today: DateTime(2026, 4, 30));
@@ -158,7 +158,7 @@ void main() {
     expect(facts['Food spending']!.value, '\$15.00');
   });
 
-  test('nights just under an hour round up, and work days grow cacti', () async {
+  test('nights just under an hour round up', () async {
     for (var d = 2; d <= 6; d++) {
       // An imported total, not one worked out from whole minutes.
       await db.upsertSleepEntry(SleepEntry(date: DateTime(2026, 3, d), wakeUpTime: DateTime(2026, 3, d, 7), totalHours: d == 2 ? 7.995 : 7));
@@ -169,7 +169,6 @@ void main() {
     }
     final facts = byTitle(await FunFactsService(db).factsFor(march, today: DateTime(2026, 3, 31)));
     expect(facts['Longest night']!.value, '8h 0m');
-    expect(facts['The garden grew']!.detail, contains('3 barrel cacti'));
   });
 
   test('events and gifts are their own fact, not food spending', () async {
