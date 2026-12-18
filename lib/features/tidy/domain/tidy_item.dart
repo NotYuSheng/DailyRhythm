@@ -35,6 +35,11 @@ class TidyFix {
   const TidyFix.split({required int mealId, required String name, DateTime? date, required List<String> parts, List<String> kinds = const []})
     : this._(splitType, mealId: mealId, name: name, date: date, parts: parts, kinds: kinds);
 
+  /// In [kinds], whether a part came in the entry's price, so it goes on
+  /// its plate: a side, or its drink. A part tagged own (`own:snack`) had
+  /// its own price, and is a line bought with it.
+  static bool onPlate(String kind) => kind == sidePart || kind == 'drink';
+
   /// In [kinds], a part that's a side of the meal (not a drink).
   static const sidePart = 'side';
 
@@ -93,7 +98,7 @@ class TidyFix {
   static const titles = {
     kindType: 'Snacks and drinks, not meals',
     splitType: 'Several foods in one name',
-    sideType: 'Sides logged on their own',
+    sideType: 'Part of a meal, logged on its own',
     quantityType: 'Quantities in the name',
     rideType: 'Cab rides, not food',
     renameType: 'Same food, different names',
@@ -212,7 +217,7 @@ class TidyFix {
             };
       return '$name → ${[for (final (i, p) in parts.indexed) part(i, p)].join(' + ')}';
     }(),
-    sideType => '$name → a side of $mainName',
+    sideType => '$name → part of $mainName',
     quantityType => '$name → $count × ${parts.first}',
     placeType => '$name → a meal there, dish unknown',
     rideType => '$name → a cab ride',

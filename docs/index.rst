@@ -11,6 +11,7 @@ Welcome to DailyRhythm's documentation. DailyRhythm is a local-first daily journ
    ai
    deletion-policy
    calories
+   adr/0001-what-a-food-entry-is
 
 Indices and tables
 ==================

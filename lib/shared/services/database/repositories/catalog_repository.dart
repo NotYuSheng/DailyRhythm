@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../../../features/exercise/data/models/exercise_entry.dart';
 import '../../../../features/exercise/data/models/exercise_item.dart';
 import '../../../../features/exercise/domain/exercise_matcher.dart';
+import '../../../../features/meals/data/food_move.dart';
 import '../../../../features/meals/data/models/food_item.dart';
 import '../../../../features/meals/domain/diet_score.dart';
 import '../../../../features/meals/domain/food_matcher.dart';
@@ -79,22 +80,28 @@ class CatalogRepository {
 
   /// Every food with how often it has been logged, most logged first.
   Future<List<FoodChoice>> foodsWithUses() async => [
-        for (final r in await _withUses('food_items', 'meal_entries', 'food_item_id'))
-          FoodChoice(FoodItem.fromMap(r), r['uses'] as int),
-      ];
+    for (final r in await _withUses('food_items', 'meal_entries', 'food_item_id')) FoodChoice(FoodItem.fromMap(r), r['uses'] as int),
+  ];
 
   /// Foods logged most over the [days] before [day], most recent breaking
   /// ties, leaving out ones already logged on [day]: likely next meals.
   Future<List<FoodChoice>> usualFoods(DateTime day, {int days = 30, int limit = 8}) async => [
-        for (final r in await _usual('food_items', 'meal_entries', 'food_item_id', day, days, limit))
-          FoodChoice(FoodItem.fromMap(r), r['uses'] as int),
-      ];
+    for (final r in await _usual('food_items', 'meal_entries', 'food_item_id', day, days, limit)) FoodChoice(FoodItem.fromMap(r), r['uses'] as int),
+  ];
 
   /// Sets (or with null clears) the health score categories the user chose
   /// for a food, for every meal of it without its own.
   Future<void> setFoodHealthTags(int foodId, List<String>? tags) async {
     final db = await _db.database;
     await db.update('food_items', {'health_tags': DietScore.encodeTags(tags)}, where: 'id = ?', whereArgs: [foodId]);
+  }
+
+  /// Makes a food a drink or not ([drink]), with or without [alcohol], and
+  /// its entries with it: a drink's are drinks; otherwise each takes its
+  /// sitting's kind, a snack when it was alone.
+  Future<void> setDrink(int foodId, {required bool drink, bool alcohol = false}) async {
+    final db = await _db.database;
+    await db.transaction((txn) => FoodMove.applyDrink(txn, foodId, drink: drink, alcohol: alcohol));
   }
 
   /// Sets what a food comes with ([sides], empty for nothing). A food whose
@@ -115,7 +122,10 @@ class CatalogRepository {
     final detected = DietScore.detect(food.name);
     final tags = after.length == detected.length && after.containsAll(detected)
         ? null
-        : [for (final c in DietScore.categories) if (after.contains(c.key)) c.key];
+        : [
+            for (final c in DietScore.categories)
+              if (after.contains(c.key)) c.key,
+          ];
     await db.update(
       'food_items',
       {'comes_with': Plate.encodeSides(sides), if (followsSides) 'health_tags': DietScore.encodeTags(tags)},
@@ -177,16 +187,15 @@ class CatalogRepository {
 
   /// Every exercise with how often it has been logged, most logged first.
   Future<List<ExerciseChoice>> exercisesWithUses() async => [
-        for (final r in await _withUses('exercise_items', 'exercise_entries', 'exercise_item_id'))
-          ExerciseChoice(ExerciseItem.fromMap(r), r['uses'] as int),
-      ];
+    for (final r in await _withUses('exercise_items', 'exercise_entries', 'exercise_item_id')) ExerciseChoice(ExerciseItem.fromMap(r), r['uses'] as int),
+  ];
 
   /// Exercises logged most over the [days] before [day], leaving out ones
   /// already logged on [day]: likely next exercises.
   Future<List<ExerciseChoice>> usualExercises(DateTime day, {int days = 30, int limit = 8}) async => [
-        for (final r in await _usual('exercise_items', 'exercise_entries', 'exercise_item_id', day, days, limit))
-          ExerciseChoice(ExerciseItem.fromMap(r), r['uses'] as int),
-      ];
+    for (final r in await _usual('exercise_items', 'exercise_entries', 'exercise_item_id', day, days, limit))
+      ExerciseChoice(ExerciseItem.fromMap(r), r['uses'] as int),
+  ];
 
   /// The latest entry for the exercise [itemId], to prefill the next one.
   Future<ExerciseEntry?> lastExercise(int itemId) async {
@@ -228,7 +237,8 @@ class CatalogRepository {
     final db = await _db.database;
     final start = DateTime(day.year, day.month, day.day - days).toIso8601String();
     final today = DateTime(day.year, day.month, day.day).toIso8601String();
-    return db.rawQuery('''
+    return db.rawQuery(
+      '''
       SELECT t.*, COUNT(*) AS uses, MAX(e.date) AS last
       FROM $entries e JOIN $table t ON t.id = e.$link
       WHERE e.date >= ? AND e.date < ?
@@ -236,7 +246,9 @@ class CatalogRepository {
       GROUP BY t.id
       ORDER BY uses DESC, last DESC
       LIMIT ?
-    ''', [start, today, today, limit]);
+    ''',
+      [start, today, today, limit],
+    );
   }
 
   Future<Map<String, Object?>?> _find(String table, String name) async {
@@ -249,13 +261,7 @@ class CatalogRepository {
     return byAlias.isEmpty ? null : byAlias.first;
   }
 
-  Future<List<Map<String, Object?>>> _search(
-    String table,
-    String usageTable,
-    String usageColumn,
-    String query,
-    int limit,
-  ) async {
+  Future<List<Map<String, Object?>>> _search(String table, String usageTable, String usageColumn, String query, int limit) async {
     final db = await _db.database;
     final q = query.trim().toLowerCase().replaceAll('%', '').replaceAll('_', '');
     return db.rawQuery(
@@ -270,4 +276,3 @@ class CatalogRepository {
     );
   }
 }
-

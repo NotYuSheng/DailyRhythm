@@ -164,3 +164,7 @@ because Daylio has entries in the same minute that differ only by mood or tags.
 2. ✅ **3b** full import: the migration tool writes the new tables; the app's import reads
    them in one transaction with progress; the Daylio data is re-imported.
 3. ✅ **3c** garden UI: Today's plant + check-in, month garden, moments.
+
+## v31
+
+Additive (`shared/services/database/schema_v31.dart`): whether a food is a drink belongs to the food (docs/adr/0001-what-a-food-entry-is.rst). `food_items.is_drink` (INTEGER, null until decided: its entries' `kind` still says) and `food_items.alcohol` (INTEGER, 0 or 1). Setting them updates the food's entries: `kind` is `drink` for a drink, else its sitting's kind, and `alcohol` follows. `meal_entries.side_of` now means the sitting a line is in (the id of its first line), and `meal_entries.changes` can hold additions to the plate, `{"add": name, "n": count, "kcal": calories}`, which count for calories, not price.

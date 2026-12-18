@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
+
 import '../../utils/date_utils.dart';
 import 'schema_v13.dart';
 import 'schema_v14.dart';
@@ -23,6 +24,7 @@ import 'schema_v27.dart';
 import 'schema_v28.dart';
 import 'schema_v29.dart';
 import 'schema_v30.dart';
+import 'schema_v31.dart';
 import '../../../features/sleep/data/models/sleep_entry.dart';
 import '../../models/nap_entry.dart';
 import '../../../features/meals/data/models/meal_entry.dart';
@@ -36,7 +38,7 @@ class DatabaseService {
   static final DatabaseService instance = DatabaseService._init();
   static Database? _database;
 
-  static const int schemaVersion = 30;
+  static const int schemaVersion = 31;
 
   /// Overrides the database file location (e.g. `inMemoryDatabasePath`).
   @visibleForTesting
@@ -47,8 +49,7 @@ class DatabaseService {
   static const String _fileName = 'dailyrhythm.db';
 
   /// Location of the database file (used by backup and restore).
-  static Future<String> databaseFilePath() async =>
-      databasePathOverride ?? join(await getDatabasesPath(), _fileName);
+  static Future<String> databaseFilePath() async => databasePathOverride ?? join(await getDatabasesPath(), _fileName);
 
   Future<Database> get database async {
     if (_database != null) return _database!;
@@ -59,12 +60,7 @@ class DatabaseService {
   Future<Database> _initDB() async {
     final path = await databaseFilePath();
 
-    return await openDatabase(
-      path,
-      version: schemaVersion,
-      onCreate: _createDB,
-      onUpgrade: _upgradeDB,
-    );
+    return await openDatabase(path, version: schemaVersion, onCreate: _createDB, onUpgrade: _upgradeDB);
   }
 
   Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
@@ -220,9 +216,7 @@ class DatabaseService {
     if (oldVersion < 12) {
       // Version 11 shipped without an upgrade step, so databases upgraded from
       // version 10 or earlier never received these tables.
-      final hadCategories = (await db.rawQuery(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tag_categories'",
-      )).isNotEmpty;
+      final hadCategories = (await db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tag_categories'")).isNotEmpty;
       await db.execute(_napEntriesSql(ifNotExists: true));
       await db.execute(_tagCategoriesSql(ifNotExists: true));
       // Defaults only for a new table: on a working v11 database they may
@@ -303,6 +297,9 @@ class DatabaseService {
     if (oldVersion < 30) {
       await SchemaV30.apply(db);
     }
+    if (oldVersion < 31) {
+      await SchemaV31.apply(db);
+    }
   }
 
   static const List<String> _datedTables = [
@@ -315,7 +312,8 @@ class DatabaseService {
     'activity_entries',
   ];
 
-  static String _napEntriesSql({bool ifNotExists = false}) => '''
+  static String _napEntriesSql({bool ifNotExists = false}) =>
+      '''
     CREATE TABLE ${ifNotExists ? 'IF NOT EXISTS ' : ''}nap_entries (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       date TEXT NOT NULL,
@@ -325,7 +323,8 @@ class DatabaseService {
     )
   ''';
 
-  static String _tagCategoriesSql({bool ifNotExists = false}) => '''
+  static String _tagCategoriesSql({bool ifNotExists = false}) =>
+      '''
     CREATE TABLE ${ifNotExists ? 'IF NOT EXISTS ' : ''}tag_categories (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL UNIQUE,
@@ -334,7 +333,8 @@ class DatabaseService {
     )
   ''';
 
-  static String _mealEntriesSql({String table = 'meal_entries'}) => '''
+  static String _mealEntriesSql({String table = 'meal_entries'}) =>
+      '''
     CREATE TABLE $table (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       date TEXT NOT NULL,
@@ -352,9 +352,7 @@ class DatabaseService {
   /// could get a second row; keep the latest, filling its gaps from the
   /// others, and drop the rest.
   static Future<void> _mergeDuplicateDays(DatabaseExecutor db) async {
-    final sleepDays = [
-      for (final r in await db.rawQuery('SELECT date FROM sleep_entries GROUP BY date HAVING COUNT(*) > 1')) r['date'] as String,
-    ];
+    final sleepDays = [for (final r in await db.rawQuery('SELECT date FROM sleep_entries GROUP BY date HAVING COUNT(*) > 1')) r['date'] as String];
     for (final (table, columns) in [
       ('sleep_entries', ['wakeUpTime', 'sleepTime', 'napHours', 'tags']),
       ('mood_entries', ['notes', 'emoji']),
@@ -377,11 +375,7 @@ class DatabaseService {
       for (final d in [day, DateTime(day.year, day.month, day.day + 1)]) {
         final rows = await db.query('sleep_entries', where: 'date = ?', whereArgs: [d.toIso8601String()]);
         if (rows.isEmpty) continue;
-        final previous = await db.query(
-          'sleep_entries',
-          where: 'date = ?',
-          whereArgs: [DateTime(d.year, d.month, d.day - 1).toIso8601String()],
-        );
+        final previous = await db.query('sleep_entries', where: 'date = ?', whereArgs: [DateTime(d.year, d.month, d.day - 1).toIso8601String()]);
         final bed = previous.isEmpty ? null : previous.first['sleepTime'] as String?;
         final wake = rows.first['wakeUpTime'] as String?;
         await db.update(
@@ -398,11 +392,8 @@ class DatabaseService {
   /// plus any category already referenced by a tag, exist in `tag_categories`.
   static Future<void> _seedTagCategories(DatabaseExecutor db, {bool includeDefaults = true}) async {
     final defaults = includeDefaults ? const ['General', 'Health', 'Work', 'Hobby', 'Activity'] : const <String>[];
-    final existing = (await db.query('tag_categories', columns: ['name']))
-        .map((row) => row['name'] as String)
-        .toSet();
-    final used = (await db.rawQuery('SELECT DISTINCT category FROM tags ORDER BY category'))
-        .map((row) => row['category'] as String);
+    final existing = (await db.query('tag_categories', columns: ['name'])).map((row) => row['name'] as String).toSet();
+    final used = (await db.rawQuery('SELECT DISTINCT category FROM tags ORDER BY category')).map((row) => row['category'] as String);
 
     var order = existing.length;
     for (final name in {...defaults, ...used}) {
@@ -590,6 +581,7 @@ class DatabaseService {
     await SchemaV28.apply(db);
     await SchemaV29.apply(db);
     await SchemaV30.apply(db);
+    await SchemaV31.apply(db);
   }
 
   // ==================== Sleep Entry CRUD ====================
@@ -601,11 +593,7 @@ class DatabaseService {
 
   Future<SleepEntry?> getSleepEntry(int id) async {
     final db = await database;
-    final maps = await db.query(
-      'sleep_entries',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    final maps = await db.query('sleep_entries', where: 'id = ?', whereArgs: [id]);
 
     if (maps.isNotEmpty) {
       return SleepEntry.fromMap(maps.first);
@@ -680,9 +668,7 @@ class DatabaseService {
       }
 
       final previous = await onDay(DateTime(day.year, day.month, day.day - 1));
-      final totalHours = previous?.sleepTime != null && entry.wakeUpTime != null
-          ? sleepDurationHours(previous!.sleepTime!, entry.wakeUpTime!)
-          : null;
+      final totalHours = previous?.sleepTime != null && entry.wakeUpTime != null ? sleepDurationHours(previous!.sleepTime!, entry.wakeUpTime!) : null;
 
       final existing = await onDay(day);
       final map = SleepEntry(
@@ -716,12 +702,7 @@ class DatabaseService {
 
   Future<int> updateSleepEntry(SleepEntry entry) async {
     final db = await database;
-    return await db.update(
-      'sleep_entries',
-      _withDay(entry.toMap()),
-      where: 'id = ?',
-      whereArgs: [entry.id],
-    );
+    return await db.update('sleep_entries', _withDay(entry.toMap()), where: 'id = ?', whereArgs: [entry.id]);
   }
 
   /// Deletes a day's sleep. The next day's total came from this day's
@@ -733,12 +714,7 @@ class DatabaseService {
       final deleted = await txn.delete('sleep_entries', where: 'id = ?', whereArgs: [id]);
       if (rows.isNotEmpty) {
         final day = dayOf(DateTime.parse(rows.first['date'] as String));
-        await txn.update(
-          'sleep_entries',
-          {'totalHours': null},
-          where: 'date = ?',
-          whereArgs: [DateTime(day.year, day.month, day.day + 1).toIso8601String()],
-        );
+        await txn.update('sleep_entries', {'totalHours': null}, where: 'date = ?', whereArgs: [DateTime(day.year, day.month, day.day + 1).toIso8601String()]);
       }
       return deleted;
     });
@@ -753,11 +729,7 @@ class DatabaseService {
 
   Future<NapEntry?> getNapEntry(int id) async {
     final db = await database;
-    final maps = await db.query(
-      'nap_entries',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    final maps = await db.query('nap_entries', where: 'id = ?', whereArgs: [id]);
 
     if (maps.isNotEmpty) {
       return NapEntry.fromMap(maps.first);
@@ -787,21 +759,12 @@ class DatabaseService {
 
   Future<int> updateNapEntry(NapEntry entry) async {
     final db = await database;
-    return await db.update(
-      'nap_entries',
-      _withDay(entry.toMap()),
-      where: 'id = ?',
-      whereArgs: [entry.id],
-    );
+    return await db.update('nap_entries', _withDay(entry.toMap()), where: 'id = ?', whereArgs: [entry.id]);
   }
 
   Future<int> deleteNapEntry(int id) async {
     final db = await database;
-    return await db.delete(
-      'nap_entries',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    return await db.delete('nap_entries', where: 'id = ?', whereArgs: [id]);
   }
 
   // ==================== Meal Entry CRUD ====================
@@ -813,11 +776,7 @@ class DatabaseService {
 
   Future<MealEntry?> getMealEntry(int id) async {
     final db = await database;
-    final maps = await db.query(
-      'meal_entries',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    final maps = await db.query('meal_entries', where: 'id = ?', whereArgs: [id]);
 
     if (maps.isNotEmpty) {
       return MealEntry.fromMap(maps.first);
@@ -882,12 +841,17 @@ class DatabaseService {
       final count = await txn.update('meal_entries', map, where: 'id = ?', whereArgs: [entry.id]);
       await txn.update(
         'meal_entries',
-        {for (final c in ['date', 'time', 'time_known']) c: map[c]},
+        {
+          for (final c in ['date', 'time', 'time_known']) c: map[c],
+        },
         where: 'side_of = ?',
         whereArgs: [entry.id],
       );
-      // A drink with a meal stays a drink; other sides are what the meal is.
-      await txn.update('meal_entries', {'kind': map['kind']}, where: "side_of = ? AND kind != 'drink'", whereArgs: [entry.id]);
+      // The sitting's food is what its first line is; a drink stays a drink,
+      // and a drink first leaves them as they are.
+      if (map['kind'] != MealKind.drink) {
+        await txn.update('meal_entries', {'kind': map['kind']}, where: "side_of = ? AND kind != 'drink'", whereArgs: [entry.id]);
+      }
       final old = before.isEmpty ? null : before.first['food_item_id'] as int?;
       await _dropUnused(txn, 'food_items', 'meal_entries', 'food_item_id', old, into: entry.foodItemId);
       return count;
@@ -907,13 +871,19 @@ class DatabaseService {
     return rows.map(MealEntry.fromMap).toList();
   }
 
-  /// Deletes a meal with its sides, and their foods if nothing else uses
-  /// them.
+  /// Deletes one line, and its food if nothing else uses it. The rest of
+  /// its sitting stays, each bought on its own: the next line starts it.
   Future<int> deleteMealEntry(int id) async {
     final db = await database;
     return db.transaction((txn) async {
-      final before = await txn.query('meal_entries', columns: ['food_item_id'], where: 'id = ? OR side_of = ?', whereArgs: [id, id]);
-      final count = await txn.delete('meal_entries', where: 'id = ? OR side_of = ?', whereArgs: [id, id]);
+      final before = await txn.query('meal_entries', columns: ['food_item_id', 'kind'], where: 'id = ?', whereArgs: [id]);
+      final rest = await txn.query('meal_entries', columns: ['id'], where: 'side_of = ?', whereArgs: [id], orderBy: 'sort_order, id');
+      if (rest.isNotEmpty) {
+        final next = rest.first['id'] as int;
+        await txn.update('meal_entries', {'side_of': null}, where: 'id = ?', whereArgs: [next]);
+        await txn.update('meal_entries', {'side_of': next}, where: 'side_of = ?', whereArgs: [id]);
+      }
+      final count = await txn.delete('meal_entries', where: 'id = ?', whereArgs: [id]);
       for (final food in {for (final r in before) r['food_item_id'] as int?}) {
         await _dropUnused(txn, 'food_items', 'meal_entries', 'food_item_id', food);
       }
@@ -930,11 +900,7 @@ class DatabaseService {
 
   Future<Tag?> getTag(int id) async {
     final db = await database;
-    final maps = await db.query(
-      'tags',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    final maps = await db.query('tags', where: 'id = ?', whereArgs: [id]);
 
     if (maps.isNotEmpty) {
       return Tag.fromMap(maps.first);
@@ -950,45 +916,27 @@ class DatabaseService {
 
   Future<List<Tag>> getTagsByCategory(String category) async {
     final db = await database;
-    final maps = await db.query(
-      'tags',
-      where: 'category = ?',
-      whereArgs: [category],
-      orderBy: 'sort_order ASC, name ASC',
-    );
+    final maps = await db.query('tags', where: 'category = ?', whereArgs: [category], orderBy: 'sort_order ASC, name ASC');
     return maps.map((map) => Tag.fromMap(map)).toList();
   }
 
   Future<int> updateTag(Tag tag) async {
     final db = await database;
-    return await db.update(
-      'tags',
-      tag.toMap(),
-      where: 'id = ?',
-      whereArgs: [tag.id],
-    );
+    return await db.update('tags', tag.toMap(), where: 'id = ?', whereArgs: [tag.id]);
   }
 
   Future<void> updateTagOrders(String category, List<int> orderedTagIds) async {
     final db = await database;
     await db.transaction((txn) async {
       for (int i = 0; i < orderedTagIds.length; i++) {
-        await txn.update(
-          'tags',
-          {'sort_order': i, 'category': category},
-          where: 'id = ?',
-          whereArgs: [orderedTagIds[i]],
-        );
+        await txn.update('tags', {'sort_order': i, 'category': category}, where: 'id = ?', whereArgs: [orderedTagIds[i]]);
       }
     });
   }
 
   Future<int> getActivityCountForTag(int tagId) async {
     final db = await database;
-    final result = await db.rawQuery(
-      'SELECT COUNT(*) as count FROM activity_entries WHERE tagId = ?',
-      [tagId],
-    );
+    final result = await db.rawQuery('SELECT COUNT(*) as count FROM activity_entries WHERE tagId = ?', [tagId]);
     return Sqflite.firstIntValue(result) ?? 0;
   }
 
@@ -1078,11 +1026,14 @@ class DatabaseService {
     if (fromId == intoId) return;
     final db = await database;
     await db.transaction((txn) async {
-      final both = await txn.rawQuery('''
+      final both = await txn.rawQuery(
+        '''
         SELECT f.id AS from_id, f.notes AS from_notes, i.id AS into_id, i.notes AS into_notes
         FROM activity_entries f JOIN activity_entries i ON i.date = f.date AND i.tagId = ?
         WHERE f.tagId = ?
-      ''', [intoId, fromId]);
+      ''',
+        [intoId, fromId],
+      );
       for (final r in both) {
         final notes = [r['into_notes'], r['from_notes']].whereType<String>().where((n) => n.trim().isNotEmpty);
         if (r['from_notes'] case final String n when n.trim().isNotEmpty) {
@@ -1091,10 +1042,10 @@ class DatabaseService {
         await txn.delete('activity_entries', where: 'id = ?', whereArgs: [r['from_id']]);
       }
       await txn.update('activity_entries', {'tagId': intoId}, where: 'tagId = ?', whereArgs: [fromId]);
-      await txn.rawInsert(
-        'INSERT OR IGNORE INTO journal_entry_tags (entry_id, tag_id) SELECT entry_id, ? FROM journal_entry_tags WHERE tag_id = ?',
-        [intoId, fromId],
-      );
+      await txn.rawInsert('INSERT OR IGNORE INTO journal_entry_tags (entry_id, tag_id) SELECT entry_id, ? FROM journal_entry_tags WHERE tag_id = ?', [
+        intoId,
+        fromId,
+      ]);
       await txn.delete('journal_entry_tags', where: 'tag_id = ?', whereArgs: [fromId]);
       await txn.delete('tags', where: 'id = ?', whereArgs: [fromId]);
     });
@@ -1161,21 +1112,12 @@ class DatabaseService {
 
   Future<int> updateMoodEntry(MoodEntry entry) async {
     final db = await database;
-    return await db.update(
-      'mood_entries',
-      _withDay(entry.toMap()),
-      where: 'id = ?',
-      whereArgs: [entry.id],
-    );
+    return await db.update('mood_entries', _withDay(entry.toMap()), where: 'id = ?', whereArgs: [entry.id]);
   }
 
   Future<int> deleteMoodEntry(int id) async {
     final db = await database;
-    return await db.delete(
-      'mood_entries',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    return await db.delete('mood_entries', where: 'id = ?', whereArgs: [id]);
   }
 
   // ==================== Tag Category CRUD ====================
@@ -1196,27 +1138,12 @@ class DatabaseService {
   Future<int> updateTagCategory(TagCategory category) async {
     final db = await database;
     return await db.transaction((txn) async {
-      final previous = await txn.query(
-        'tag_categories',
-        columns: ['name'],
-        where: 'id = ?',
-        whereArgs: [category.id],
-      );
-      final count = await txn.update(
-        'tag_categories',
-        category.toMap(),
-        where: 'id = ?',
-        whereArgs: [category.id],
-      );
+      final previous = await txn.query('tag_categories', columns: ['name'], where: 'id = ?', whereArgs: [category.id]);
+      final count = await txn.update('tag_categories', category.toMap(), where: 'id = ?', whereArgs: [category.id]);
       if (previous.isNotEmpty) {
         final oldName = previous.first['name'] as String;
         if (oldName != category.name) {
-          await txn.update(
-            'tags',
-            {'category': category.name},
-            where: 'category = ?',
-            whereArgs: [oldName],
-          );
+          await txn.update('tags', {'category': category.name}, where: 'category = ?', whereArgs: [oldName]);
         }
       }
       return count;
@@ -1225,23 +1152,14 @@ class DatabaseService {
 
   Future<int> deleteTagCategory(int id) async {
     final db = await database;
-    return await db.delete(
-      'tag_categories',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    return await db.delete('tag_categories', where: 'id = ?', whereArgs: [id]);
   }
 
   Future<void> updateTagCategoryOrders(List<int> orderedCategoryIds) async {
     final db = await database;
     await db.transaction((txn) async {
       for (int i = 0; i < orderedCategoryIds.length; i++) {
-        await txn.update(
-          'tag_categories',
-          {'sort_order': i},
-          where: 'id = ?',
-          whereArgs: [orderedCategoryIds[i]],
-        );
+        await txn.update('tag_categories', {'sort_order': i}, where: 'id = ?', whereArgs: [orderedCategoryIds[i]]);
       }
     });
   }
@@ -1255,12 +1173,7 @@ class DatabaseService {
 
   Future<List<ExerciseEntry>> getExerciseEntriesByDate(DateTime date) async {
     final db = await database;
-    final maps = await db.query(
-      'exercise_entries',
-      where: 'date >= ? AND date < ?',
-      whereArgs: _dayRangeArgs(date),
-      orderBy: 'timestamp DESC',
-    );
+    final maps = await db.query('exercise_entries', where: 'date >= ? AND date < ?', whereArgs: _dayRangeArgs(date), orderBy: 'timestamp DESC');
     return maps.map((map) => ExerciseEntry.fromMap(map)).toList();
   }
 
@@ -1329,22 +1242,13 @@ class DatabaseService {
 
   Future<List<TaskEntry>> getTaskEntriesByDate(DateTime date) async {
     final db = await database;
-    final maps = await db.query(
-      'task_entries',
-      where: 'date >= ? AND date < ?',
-      whereArgs: _dayRangeArgs(date),
-      orderBy: 'timestamp DESC',
-    );
+    final maps = await db.query('task_entries', where: 'date >= ? AND date < ?', whereArgs: _dayRangeArgs(date), orderBy: 'timestamp DESC');
     return maps.map((map) => TaskEntry.fromMap(map)).toList();
   }
 
   Future<int> deleteTaskEntry(int id) async {
     final db = await database;
-    return await db.delete(
-      'task_entries',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    return await db.delete('task_entries', where: 'id = ?', whereArgs: [id]);
   }
 
   // ==================== Activity Entry CRUD ====================
@@ -1356,22 +1260,13 @@ class DatabaseService {
 
   Future<List<ActivityEntry>> getActivityEntriesByDate(DateTime date) async {
     final db = await database;
-    final maps = await db.query(
-      'activity_entries',
-      where: 'date >= ? AND date < ?',
-      whereArgs: _dayRangeArgs(date),
-      orderBy: 'timestamp DESC',
-    );
+    final maps = await db.query('activity_entries', where: 'date >= ? AND date < ?', whereArgs: _dayRangeArgs(date), orderBy: 'timestamp DESC');
     return maps.map((map) => ActivityEntry.fromMap(map)).toList();
   }
 
   Future<int> deleteActivityEntry(int id) async {
     final db = await database;
-    return await db.delete(
-      'activity_entries',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    return await db.delete('activity_entries', where: 'id = ?', whereArgs: [id]);
   }
 
   // ==================== Date Range Queries (for Metrics) ====================
@@ -1487,9 +1382,7 @@ class DatabaseService {
       if (version > schemaVersion) {
         return 'This backup was made by a newer version of DailyRhythm. Update the app first.';
       }
-      final tables = (await db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'"))
-          .map((row) => row['name'])
-          .toSet();
+      final tables = (await db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'")).map((row) => row['name']).toSet();
       // Version 1's tables, plus moods from version 2 on: opening a
       // backup only creates that table when upgrading from version 1.
       final required = ['sleep_entries', 'meal_entries', 'tags', if (version >= 2) 'mood_entries'];

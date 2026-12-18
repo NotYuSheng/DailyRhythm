@@ -31,6 +31,7 @@ const releaseNotes = [
       'Activities: a card a group in the new look, the tags you pick most stand out, Save at the top right, and a question when something you usually do on this weekday isn’t ticked.',
       'Fun facts no longer count the garden’s plants.',
       'Tidy up: saying yes to a brand works for foods logged before the food list existed, instead of saying the entry had changed.',
+      'A new way to log food: each entry is one thing you paid for; what came in its price goes on its plate (Add to the plate); something bought with a meal shows with it; a food is a drink everywhere. Tidy up shows what moving your entries would change, backs up first, and can undo it.',
       'Comes with: add each side on its own, tap one other foods come with, or remove one with its cross; no more commas.',
       'Tidy up: a count at the start of a name (2 eggs, two kaya toast) is offered as how many, unticked; Open the day is on every suggestion, in the review and in each row’s ⋮ menu.',
       'Tidy up: the same food with the same suggestion is answered once, for every entry; a new check finds foods logged as different kinds; several foods in one name can each be a side, its drink, or its own entry; no popup after applying.',
@@ -60,7 +61,8 @@ const releaseNotes = [
       'Cab rides: log the app, the fare and why you took one (running late, raining…). Tidy up moves rides logged as meals.',
       'Something off about an entry? Open it and tap the flag to fix it later. Flagged entries wait in Tidy up.',
     ],
-    dataUpdate: 'Entries from before this version are all meals, with sides logged on their own and no brands. Your AI can suggest which were snacks, '
+    dataUpdate:
+        'Entries from before this version are all meals, with sides logged on their own and no brands. Your AI can suggest which were snacks, '
         'split names that were two foods, attach sides to their meals and add brands, for you to look over first. It sends only the foods’ names.',
   ),
 ];

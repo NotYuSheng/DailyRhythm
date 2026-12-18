@@ -14,6 +14,7 @@ import '../../../learning/data/learning_providers.dart';
 import '../../../learning/presentation/add_learning_screen.dart';
 import '../../../meals/domain/diet_score.dart';
 import '../../../meals/domain/modifiers.dart';
+import '../../../meals/domain/sitting.dart';
 import '../../../metrics/presentation/widgets/weight_section.dart';
 import '../../../profile/data/profile_providers.dart';
 import '../../../exercise/presentation/screens/add_exercise_screen.dart';
@@ -33,7 +34,9 @@ import '../../domain/day_feedback.dart';
 import '../../../tags/presentation/tag_icons.dart';
 import '../garden_style.dart';
 import '../../../../shared/widgets/ui/ui.dart';
+
 import 'package:forui/forui.dart';
+
 import '../../../tags/presentation/screens/tag_calendar_screen.dart';
 import '../screens/activities_screen.dart';
 
@@ -88,13 +91,22 @@ class DayLogCard extends ConsumerWidget {
     final health = DietScore.levelFor(garden?.diet);
     final activities = ref.watch(activityEntriesProvider(day)).value ?? const <ActivityEntry>[];
     final allSpending = ref.watch(spendingProvider(day)).value ?? const <SpendingEntry>[];
-    final spending = [for (final e in allSpending) if (!e.isCab) e];
-    final rides = [for (final e in allSpending) if (e.isCab) e];
+    final spending = [
+      for (final e in allSpending)
+        if (!e.isCab) e,
+    ];
+    final rides = [
+      for (final e in allSpending)
+        if (e.isCab) e,
+    ];
     final learnt = ref.watch(learningProvider(day)).value ?? const <LearningEntry>[];
     final tags = {for (final t in ref.watch(allTagsProvider).value ?? const <Tag>[]) t.id: t};
     // How each part is going, shown in its own tile.
     final feedback = ref.watch(dayFeedbackProvider(day)).value ?? const <FeedbackLine>[];
-    List<FeedbackLine> about(Set<FeedbackTopic> topics) => [for (final l in feedback) if (topics.contains(l.topic)) l];
+    List<FeedbackLine> about(Set<FeedbackTopic> topics) => [
+      for (final l in feedback)
+        if (topics.contains(l.topic)) l,
+    ];
 
     Future<void> open(Widget screen) async {
       await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
@@ -136,18 +148,12 @@ class DayLogCard extends ConsumerWidget {
     final activityNames = [for (final t in dayTags) t.name];
 
     final kcalTotal = kcal.isEmpty ? null : kcal.reduce((a, b) => a + b);
-    // Sides sit under the meal they came with; a side whose meal is gone
-    // stands on its own.
-    final ids = {for (final m in meals) m.id};
-    final mains = [for (final m in meals) if (m.sideOf == null || !ids.contains(m.sideOf)) m];
-    final sidesOf = <int?, List<MealEntry>>{};
-    for (final m in meals) {
-      if (m.sideOf != null && ids.contains(m.sideOf)) (sidesOf[m.sideOf] ??= []).add(m);
-    }
-    final mealCount = mains.where((m) => !m.isSnack && !m.isDrink).length;
-    final snackCount = mains.where((m) => m.isSnack).length;
-    // Drinks count wherever they are, with a meal or on their own.
-    final drinkCount = meals.where((m) => m.isDrink).length;
+    // Lines eaten together show as one sitting, under its first line.
+    final sittings = Sitting.of(meals);
+    final mealCount = sittings.where((s) => s.kind == MealKind.meal).length;
+    final snackCount = sittings.where((s) => s.kind == MealKind.snack).length;
+    // Drinks count wherever they are: on their own, with a meal, in a set.
+    final drinkCount = sittings.fold(0, (n, s) => n + s.drinks);
     final counted = [
       if (mealCount > 0) '$mealCount ${mealCount == 1 ? 'meal' : 'meals'}',
       if (snackCount > 0) '$snackCount ${snackCount == 1 ? 'snack' : 'snacks'}',
@@ -201,37 +207,35 @@ class DayLogCard extends ConsumerWidget {
           label: 'Meals',
           headline: meals.isEmpty
               ? 'Add a meal'
-              : [if (kcalTotal != null) '≈${number.format(kcalTotal.round())} kcal', if (spentText.isNotEmpty) spentText].join(' · ').ifEmpty ??
-                    counted,
-          summary: meals.isEmpty
-              ? 'Breakfast, lunch, dinner, snacks'
-              : '$counted${health == null ? '' : ' · health $health/5'}',
+              : [if (kcalTotal != null) '≈${number.format(kcalTotal.round())} kcal', if (spentText.isNotEmpty) spentText].join(' · ').ifEmpty ?? counted,
+          summary: meals.isEmpty ? 'Breakfast, lunch, dinner, snacks' : '$counted${health == null ? '' : ' · health $health/5'}',
           feedback: about({FeedbackTopic.food, FeedbackTopic.calories}),
           colors: colors,
           adds: true,
           onTap: () => open(AddMealScreen(date: day)),
           onReorder: (from, to) async {
-            final order = [for (final m in mains) m.id!];
+            final order = [...sittings];
             order.insert(to, order.removeAt(from));
-            // Each meal's sides follow it.
+            // A sitting's lines move together.
             await ref.read(databaseProvider).reorderMeals([
-              for (final id in order) ...[id, for (final s in sidesOf[id] ?? const <MealEntry>[]) s.id!],
+              for (final s in order)
+                for (final l in s.lines) l.id!,
             ]);
             ref.invalidate(mealEntriesProvider(day));
           },
           items: [
-            for (final m in mains)
+            for (final sitting in sittings)
               Column(
-                key: ValueKey(('meal', m.id)),
+                key: ValueKey(('meal', sitting.first.id)),
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final (i, f) in [m, ...?sidesOf[m.id]].indexed)
+                  for (final (i, f) in sitting.lines.indexed)
                     _Item(
                       text: [
                         if (i > 0) '+ ',
                         if (f.quantity > 1) '${f.quantity}× ',
                         f.name,
-                        if (i == 0 && f.isSnack) ' (snack)',
+                        if (i == 0 && sitting.kind == MealKind.snack) ' (snack)',
                         if (f.isDrink) f.alcohol ? ' (drink, alcohol)' : ' (drink)',
                       ].join(),
                       indent: i > 0,
@@ -254,9 +258,9 @@ class DayLogCard extends ConsumerWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                         foregroundColor: DayTone.food.ink(context),
                       ),
-                      onPressed: () => open(AddMealScreen(sideOf: m)),
+                      onPressed: () => open(AddMealScreen(sideOf: sitting.first)),
                       icon: const Icon(Icons.add, size: 16),
-                      label: Text('Side', semanticsLabel: 'Add a side to ${m.name}'),
+                      label: Text('Bought with it', semanticsLabel: 'Add something bought with ${sitting.first.name}'),
                     ),
                   ),
                 ],
@@ -295,9 +299,10 @@ class DayLogCard extends ConsumerWidget {
           summary: learnt.isEmpty
               ? 'On the job counts too'
               : [
-                  if (learnt.fold(0, (sum, l) => sum + (l.minutes ?? 0)) case final m when m > 0) formatHours(m / 60),
-                  ...{for (final l in learnt) ?l.topic},
-                ].join(' · ').ifEmpty ?? 'Tap to add more',
+                      if (learnt.fold(0, (sum, l) => sum + (l.minutes ?? 0)) case final m when m > 0) formatHours(m / 60),
+                      ...{for (final l in learnt) ?l.topic},
+                    ].join(' · ').ifEmpty ??
+                    'Tap to add more',
           colors: colors,
           adds: true,
           onTap: () => open(AddLearningScreen(date: day)),
@@ -438,7 +443,10 @@ class _Tile extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 10),
       child: Material(
         color: colors.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: context.theme.colors.border)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: context.theme.colors.border),
+        ),
         clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -493,8 +501,7 @@ class _Tile extends StatelessWidget {
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
                         buildDefaultDragHandles: false,
-                        proxyDecorator: (child, _, _) =>
-                            Material(color: colors.card, elevation: 4, borderRadius: BorderRadius.circular(10), child: child),
+                        proxyDecorator: (child, _, _) => Material(color: colors.card, elevation: 4, borderRadius: BorderRadius.circular(10), child: child),
                         onReorderItem: (from, to) => onReorder!(from, to),
                         children: [
                           for (final (i, item) in items.indexed)

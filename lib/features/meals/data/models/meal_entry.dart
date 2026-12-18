@@ -27,7 +27,8 @@ class FoodSource {
   };
 }
 
-/// Whether a food was a meal, a snack or a drink. A side has its meal's.
+/// What a line is: a drink (its food is one), else its sitting's kind, a
+/// meal or a snack. See docs/adr/0001-what-a-food-entry-is.rst.
 class MealKind {
   MealKind._();
 
@@ -66,13 +67,17 @@ class MealEntry {
   /// Whether a drink had alcohol; false for anything else.
   final bool alcohol;
 
-  /// The meal this came with as a side (McWings with a McFillet), or null
-  /// for a meal or snack of its own.
+  /// The sitting this line is in, by the id of its first line (McWings
+  /// bought with a McSpicy set); null when it starts its own sitting. Kept
+  /// as `side_of` in the database.
   final int? sideOf;
 
-  /// Changes to its food's usual sides (corn instead of fries); empty for
-  /// the plate as usual.
+  /// Changes to its food's usual plate (corn instead of fries, an egg
+  /// added); empty for the plate as usual.
   final List<PlateChange> changes;
+
+  /// What was added to the plate.
+  Iterable<PlateChange> get added => changes.where((c) => c.added);
 
   /// How it was made this time ([Modifier] keys, or typed labels).
   final List<String> mods;
@@ -120,11 +125,18 @@ class MealEntry {
   // Convert to Map for database
   /// Calories for the line: as logged, or else the food's calories per
   /// serving times the quantity. Null when neither is known.
-  double? caloriesWith(Map<int, double> foodKcal) =>
-      calories?.toDouble() ?? switch (foodKcal[foodItemId]) {
-        final kcal? => kcal * quantity,
-        null => placeOnly ? Places.typicalKcal * quantity : null,
-      };
+  /// What was added to the plate counts on top, as far as it's known.
+  double? caloriesWith(Map<int, double> foodKcal) {
+    final own =
+        calories?.toDouble() ??
+        switch (foodKcal[foodItemId]) {
+          final kcal? => kcal * quantity,
+          null => placeOnly ? Places.typicalKcal * quantity : null,
+        };
+    final extra = [for (final c in added) ?c.kcal];
+    if (extra.isEmpty) return own;
+    return (own ?? 0) + extra.fold<double>(0, (s, k) => s + k);
+  }
 
   Map<String, dynamic> toMap() {
     return {
@@ -162,9 +174,7 @@ class MealEntry {
       quantity: map['quantity'] as int? ?? 1,
       price: (map['price'] as num?)?.toDouble(),
       calories: map['calories'] as int?,
-      tags: map['tags'] != null && (map['tags'] as String).isNotEmpty
-          ? (map['tags'] as String).split(',')
-          : [],
+      tags: map['tags'] != null && (map['tags'] as String).isNotEmpty ? (map['tags'] as String).split(',') : [],
       notes: map['notes'] as String?,
       foodSource: map['food_source'] as String?,
       foodItemId: map['food_item_id'] as int?,

@@ -19,7 +19,7 @@ void main() {
     expect((laksa.kind, laksa.sideOf), (MealKind.meal, null));
   });
 
-  test('a side moves with its meal and goes when it is deleted', () async {
+  test('a line moves with its sitting, and stays when the first is deleted', () async {
     final main = await db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 11, 10, 12), name: 'McFillet'));
     final side = await db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 11, 10, 12), name: 'McWings', sideOf: main));
     final other = await db.createMealEntry(MealEntry(date: day, time: DateTime(2026, 11, 10, 9), name: 'Kaya Toast'));
@@ -29,8 +29,9 @@ void main() {
     final moved = (await db.getMealEntry(side))!;
     expect((moved.date, moved.time, moved.kind), (next, DateTime(2026, 11, 11, 20), MealKind.snack));
 
+    // Bought on its own: it stays, and starts the sitting.
     await db.deleteMealEntry(main);
-    expect(await db.getMealEntry(side), isNull);
+    expect((await db.getMealEntry(side))!.sideOf, isNull);
     expect(await db.getMealEntry(other), isNotNull);
   });
 }
